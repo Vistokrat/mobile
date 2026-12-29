@@ -1,0 +1,35 @@
+name: preferans
+description: "Vistokrat. Преферанс за одним столом и по сети."
+publish_to: 'none'
+version: 0.1.15+31
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  flutter_rust_bridge: 2.13.0
+  path_provider: ^2.1.7
+  flutter:
+    sdk: flutter
+  material_ui: 1.14.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  shaders:
+    - shaders/felt.frag
+    - shaders/card_glint.frag
+  assets:
+    - assets/fonts/Manrope-OFL.txt
+    - assets/fonts/Lora-OFL.txt
+  fonts:
+    - family: Lora
+      fonts:
+        - asset: assets/fonts/Lora.ttf
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/Manrope.ttf

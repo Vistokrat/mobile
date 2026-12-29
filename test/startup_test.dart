@@ -1,0 +1,219 @@
+import 'dart:async';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:preferans/main.dart';
+import 'package:preferans/menu.dart';
+import 'package:preferans/engine.dart';
+import 'package:preferans/setup.dart';
+import 'package:preferans/l10n/strings.dart';
+import 'package:preferans/player_hub.dart';
+import 'package:preferans/clay.dart';
+import 'package:flutter/services.dart';
+import 'table_test.dart' show capture,shot;
+
+class _FirstLaunch implements Engine {
+  Data? saved;
+  @override ClientLog get log=>throw StateError('Unexpected log access');
+  @override Future<Data> call(Data command)async {
+    if(command['op']=='catalog')return {'games':[], 'players':saved};
+    if(command['op']=='players'){
+      saved=command['players'];
+      return {'saved':true};
+    }
+    throw StateError('Unexpected game operation');
+  }
+}
+
+class _DelayedEngine implements Engine {
+  final catalog = Completer<Data>();
+  final create = Completer<Data>();
+  int reads = 0, creates = 0;
+  @override
+  ClientLog get log => throw StateError('Unexpected log access');
+
+  @override
+  Future<Data> call(Data command) {
+    switch (command['op']) {
+      case 'catalog':
+        if (++reads == 1) return Future.error(const EngineFailure('offline'));
+        return catalog.future;
+      case 'new':
+        creates++;
+        return create.future;
+      default:
+        throw StateError('Unexpected operation');
+    }
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(()async{
+    for(final font in ['Manrope','Lora','MaterialIcons']){
+      final loader=FontLoader(font)..addFont(rootBundle.load(
+        font=='MaterialIcons'?'fonts/MaterialIcons-Regular.otf':'assets/fonts/$font.ttf'));
+      await loader.load();
+    }
+  });
+  testWidgets('First lesson follows the phone until the player saves a language',(t)async{
+    final engine=_FirstLaunch();
+    t.platformDispatcher.localeTestValue=const Locale('en','US');
+    addTearDown(t.platformDispatcher.clearLocaleTestValue);
+    addTearDown(()=>appLanguage.value='ru');
+    await t.pumpWidget(PreferansApp(engine:engine));
+    await t.pumpAndSettle();
+    expect(find.text('Your first trick'),findsOneWidget);
+    expect(engine.saved,isNull);
+    expect(find.text('Русский').hitTestable(),findsOneWidget);
+    await t.tap(find.text('Русский'));
+    await t.pumpAndSettle();
+    expect(find.text('Я уже умею'),findsOneWidget);
+    expect(engine.saved!['language'],'ru');
+    expect(engine.saved!['items']['main']['name'],'Игрок 1');
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pumpWidget(PreferansApp(engine:engine));
+    await t.pumpAndSettle();
+    expect(find.text('Я уже умею'),findsOneWidget);
+    await t.tap(find.text('English'));
+    await t.pumpAndSettle();
+    expect(find.text('Your first trick'),findsOneWidget);
+    expect(engine.saved!['items']['main']['name'],'Player 1');
+    expect(t.takeException(),isNull);
+  });
+  test('Existing names and saved tables stay literal when language changes',(){
+    final existing=<String,dynamic>{'selected':'main','items':<String,dynamic>{
+      'main':<String,dynamic>{'name':'Игрок 1','favorite':{'names':['Игрок 1','Бот 1']}},
+    }};
+    final loaded=PlayerBook.onDevice(existing,'en');
+    expect(loaded.language,'en');
+    expect(loaded.withLanguage('en').items,existing['items']);
+    expect(PlayerBook.onDevice(null,'es').language,'ru');
+    final two=PlayerBook.onDevice(null,'ru').select('second',name:'Player 1');
+    expect(two.withLanguage('en').items,two.items);
+  });
+  testWidgets('Modes fit above navigation at 320 dp and 130% without scrolling',(t)async{
+    t.view.devicePixelRatio=1;
+    t.view.physicalSize=const Size(320,600);
+    t.platformDispatcher.textScaleFactorTestValue=1.3;
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    await t.pumpWidget(RepaintBoundary(key:shot,child:MaterialApp(
+      debugShowCheckedModeBanner:false,theme:clayTheme(),home:Scaffold(
+      bottomNavigationBar: MenuTabs(selected:1,onChanged:(_){}),
+      body:LobbyTable(actions:[
+        GoldAction(label:'Продолжить игру',subtitle:'Сочи  ·  Итог сдачи 1',onTap:(){}),
+        const SizedBox(height:12),
+        TextButton.icon(icon:const Icon(Icons.add_circle_outline),label:const Text('Новая игра'),onPressed:(){}),
+        const SizedBox(height:16),
+        LobbyModes(online:(){},nearby:(){},manual:(){}),
+      ])))));
+    await t.pumpAndSettle();
+    await capture(t,'audit-home-320');
+    expect(find.text('По Bluetooth').hitTestable(),findsOneWidget);
+    expect(find.text('Счёт за столом').hitTestable(),findsOneWidget);
+    expect(t.getBottomLeft(find.byKey(const Key('manual'))).dy,
+      lessThanOrEqualTo(t.getTopLeft(find.byType(MenuTabs)).dy));
+    expect(t.takeException(),isNull);
+  });
+  testWidgets('Narrow lobby keeps all tab indicators centered at large text scale', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 568);
+    addTearDown(t.view.reset);
+    int index = 1;
+    await t.pumpWidget(MaterialApp(home: StatefulBuilder(builder: (context, update) =>
+      MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(1.6)),
+        child: Scaffold(
+          body: LobbyTable(actions: [
+            GoldAction(label:'Продолжить игру', subtitle:'Сочи · Сдача 2', onTap:(){}),
+            TextButton.icon(icon:const Icon(Icons.add_circle_outline),label:const Text('Новая игра'),onPressed:(){}),
+            LobbyModes(nearby:(){},manual:(){}),
+          ]),
+          bottomNavigationBar: MenuTabs(selected:index, onChanged:(i)=>update(()=>index=i)),
+        ),
+      ))));
+    await t.pumpAndSettle();
+    expect(find.text('Vistokrat'), findsOneWidget);
+    expect(find.text('Vistokrat'.toUpperCase()).evaluate().isNotEmpty, isFalse);
+    await t.ensureVisible(find.text('Игра вживую'));
+    expect(find.text('Игра вживую').hitTestable(), findsOneWidget);
+    for(final i in [0,2,1]) {
+      final tab = find.bySemanticsLabel(['Партии','Играть','Как играть'][i]);
+      await t.tap(tab);
+      await t.pumpAndSettle();
+      expect(index,i);
+      expect(t.getCenter(find.byKey(const Key('tab-indicator'))).dx,closeTo(t.getCenter(tab).dx,.01));
+      expect(t.takeException(),isNull);
+    }
+  });
+  testWidgets('Slow retry and double taps produce a single new game request', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(412, 915);
+    addTearDown(t.view.reset);
+    final engine = _DelayedEngine();
+    await t.pumpWidget(PreferansApp(engine:engine));
+    await t.pumpAndSettle();
+    final title = t.widget<MaterialApp>(find.byType(MaterialApp)).title;
+    expect(title, 'Vistokrat');
+    final retry = find.text('Повторить');
+    final start = find.byKey(const Key('new-game'));
+    await t.tap(retry);
+    await t.tap(retry);
+    await t.pump(const Duration(seconds:1));
+    expect(engine.reads, 2);
+    expect(start, findsNothing);
+    engine.catalog.complete({
+      'players':<String,dynamic>{'selected':'main','language':'ru','items':<String,dynamic>{
+        'main':<String,dynamic>{'name':'Игрок 1'}}},
+      'games':[], 'variants':<String,dynamic>{},
+      'profiles':[<String,dynamic>{
+        'profile':'sochi','progress':[1,2],'starts':[6,7],'target':20,
+        'escape':0,'zero':'mountain',
+        for(final key in ['stalingrad','whist_ten','half','gentle','return_half',
+          'second_responsible','open_lead','kitty_bonus','reject_kitty',
+          'no_kitty_misere','shared_misere','blind','repeat_pass','exit_on_loss',
+          'reveal_pass','dealer_zero'])key:false,
+      }],
+    });
+    await t.pumpAndSettle();
+    final playTab = find.bySemanticsLabel('Играть');
+    for (final label in ['Партии', 'Играть', 'Как играть']) {
+      expect(find.bySemanticsLabel(label), findsOneWidget);
+      expect(find.text(label), findsOneWidget);
+    }
+    await t.tap(playTab);
+    await t.tap(playTab);
+    await t.pumpAndSettle();
+    expect(engine.creates, 0);
+    expect(find.byType(Setup), findsNothing);
+    final indicator = find.byKey(const Key('tab-indicator'));
+    expect(t.getCenter(indicator).dx, closeTo(t.getCenter(playTab).dx, .01));
+    expect(t.getSize(indicator).height, lessThanOrEqualTo(3));
+    expect(t.getTopLeft(indicator).dy, t.getTopLeft(playTab).dy);
+    final openAgain = t.widget<FilledButton>(start).onPressed!;
+    await t.tap(start);
+    openAgain();
+    await t.pumpAndSettle();
+    expect(find.byType(Setup, skipOffstage:false), findsOneWidget);
+    final submit = find.byKey(const Key('setup-submit'));
+    final submitAgain = t.widget<FilledButton>(submit).onPressed!;
+    await t.tap(submit);
+    submitAgain();
+    await t.pump();
+    await t.pump(const Duration(milliseconds:600));
+    await t.pump();
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    await t.tap(start);
+    await t.tap(find.bySemanticsLabel('Как играть'));
+    await t.pump(const Duration(milliseconds:400));
+    expect(find.byType(TableScreen), findsNothing);
+    expect(find.byType(Setup), findsNothing);
+    expect(engine.creates, 1);
+    engine.create.completeError(const EngineFailure('retry'));
+    await t.pumpAndSettle();
+    expect(find.text('retry'), findsOneWidget);
+    await t.tap(start);
+    await t.pumpAndSettle();
+    expect(find.byType(Setup), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+}

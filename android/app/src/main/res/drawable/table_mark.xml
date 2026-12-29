@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <bitmap android:gravity="fill" android:filter="true" android:src="@drawable/vistokrat_avatar" />
+    </item>
+    <!-- Clip legacy launch and privacy screens to the same circular badge. -->
+    <item>
+        <vector android:width="@dimen/table_mark_size" android:height="@dimen/table_mark_size"
+            android:viewportWidth="100" android:viewportHeight="100">
+            <path android:fillColor="@color/table_green" android:fillType="evenOdd"
+                android:pathData="M0,0 H100 V100 H0 Z M50,2 A48,48 0,1 0,50,98 A48,48 0,1 0,50,2 Z" />
+        </vector>
+    </item>
+</layer-list>

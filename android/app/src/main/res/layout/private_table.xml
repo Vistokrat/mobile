@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/table_green"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:importantForAccessibility="noHideDescendants">
+    <ImageView
+        android:contentDescription="@null"
+        android:layout_width="@dimen/table_mark_size"
+        android:layout_height="@dimen/table_mark_size"
+        android:src="@drawable/table_mark" />
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:fontFamily="serif"
+        android:gravity="center"
+        android:letterSpacing="0.05"
+        android:text="@string/table_title"
+        android:textColor="#EAD198"
+        android:textSize="26sp" />
+</LinearLayout>

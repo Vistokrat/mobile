@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="table_title" translatable="false">Vistokrat</string>
+    <color name="table_green">#092E28</color>
+    <dimen name="table_mark_size">144dp</dimen>
+</resources>

@@ -1,0 +1,69 @@
+import 'online_contract.dart';
+import 'version_mismatch.dart';
+
+const onlineProtocol = 2;
+const _prefix = 'X-Vistokrat-';
+final _version = RegExp(r'^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$');
+
+/// Metadata describes interoperability, not device identity or attestation.
+final class ClientBuild {
+  const ClientBuild({required this.app, required this.engine, required this.rules});
+  final String app;
+  final String engine;
+  final int rules;
+
+  Map<String, String> headers() {
+    if (!_version.hasMatch(app) || !_version.hasMatch(engine) ||
+        rules < 1 || rules > 65535) {
+      throw const OnlineError('build_unavailable');
+    }
+    return {
+      '${_prefix}App': app,
+      '${_prefix}Engine': engine,
+      '${_prefix}Protocol': '$onlineProtocol',
+      '${_prefix}Rules': '$rules',
+    };
+  }
+}
+
+final class RoomCompatibility {
+  const RoomCompatibility(this.client, this.serverEngine, this.recommended);
+  final ClientBuild client;
+  final String serverEngine;
+  final bool recommended;
+
+  static RoomCompatibility check(ClientBuild local, List<String>? Function(String) values) {
+    String read(String key) {
+      final items = values('$_prefix$key');
+      if (items == null || items.length != 1) {
+        throw const OnlineError('server_incompatible');
+      }
+      return items.single;
+    }
+
+    int number(String key) {
+      final raw = read(key);
+      final n = int.tryParse(raw);
+      if (n == null || n < 1 || n > 65535 || raw != n.toString()) {
+        throw const OnlineError('server_incompatible');
+      }
+      return n;
+    }
+
+    final protocol = number('Protocol');
+    final rules = number('Rules');
+    if (versionMismatches(onlineProtocol, protocol, local.rules, rules) != 0) {
+      throw OnlineError(protocol != onlineProtocol ? 'protocol_mismatch' : 'rules_mismatch');
+    }
+    final engine = read('Engine');
+    final update = read('Update');
+    // The local server release has been tested with exactly these two clients.
+    // A newer server must explicitly join the compatibility matrix.
+    if (engine != '0.1.1' ||
+        !((local.engine == engine && update == 'current') ||
+            (local.engine == '0.1.0' && update == 'recommended'))) {
+      throw const OnlineError('server_incompatible');
+    }
+    return RoomCompatibility(local, engine, update == 'recommended');
+  }
+}

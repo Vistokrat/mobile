@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/table_green" />
+    <!-- The spade occupies half of the source canvas. Keep the diamond clear of mask edges. -->
+    <foreground>
+        <inset android:drawable="@drawable/vistokrat_avatar" android:inset="4%" />
+    </foreground>
+    <monochrome>
+        <vector android:width="108dp" android:height="108dp"
+            android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+                android:pathData="M54,28 C48,38 32,47 32,59 C32,70 43,75 52,67 Q52,73 46,80 H62 Q56,73 56,67 C65,75 76,70 76,59 C76,47 60,38 54,28 Z M54,46 Q57,51 61,54 Q57,57 54,62 Q51,57 47,54 Q51,51 54,46 Z" />
+        </vector>
+    </monochrome>
+</adaptive-icon>

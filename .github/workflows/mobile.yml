@@ -1,0 +1,155 @@
+name: Mobile
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: mobile
+      - name: Check English and Russian documentation
+        working-directory: mobile
+        shell: bash
+        run: git ls-files --error-unmatch -- {README,HOWTOINSTALL,ICD,CHANGELOG}{,.ru}.md
+      - name: Validate release metadata and test build refusals
+        working-directory: mobile
+        run: |
+          version=$(sed -n 's/^version: //p' pubspec.yaml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[1-9][0-9]*$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Release tag must match pubspec.yaml"
+            exit 1
+          fi
+          set -o pipefail
+          python3 -B -m unittest discover -s test -p test_build.py -v 2>&1 | tee "$RUNNER_TEMP/build-tests.log"
+          grep -F 'test_incompatible_checkout_refused' "$RUNNER_TEMP/build-tests.log" | grep -F ' ... ok'
+          echo '621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  android/gradle/wrapper/gradle-wrapper.jar' | sha256sum --check
+      - name: Validate the public engine tag
+        id: engine
+        run: |
+          tag=$(cat mobile/engine.rev)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ github.repository_owner }}/engine
+          ref: refs/tags/${{ steps.engine.outputs.tag }}
+          path: engine
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ github.repository_owner }}/server
+          ref: refs/tags/v0.2.0
+          path: server
+          persist-credentials: false
+      - name: Check client and server engine versions and generated bridge
+        run: |
+          cmp mobile/engine.rev server/engine.rev
+          python3 -B mobile/tool/build_local.py --check-only
+      - name: Flutter SDK
+        run: bash mobile/tool/ci_flutter.sh
+      - name: Analyze and run portable widget tests
+        working-directory: mobile
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub lib test
+          flutter test --no-pub --concurrency=1 test/*_test.dart
+          flutter test --no-pub --dart-define=PREF_ONLINE_ROOT=widget-test-only test/online_ui_test.dart
+      - name: Play a deal with the Dart client, Go server and Rust engine
+        shell: bash
+        run: |
+          compose=(docker compose -p vistokrat -f server/compose.yaml)
+          "${compose[@]}" build table
+          trap '"${compose[@]}" down' EXIT
+          "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 90
+          python3 -B server/lab_check.py --project vistokrat --dart | tee "$RUNNER_TEMP/game.log"
+          grep -F 'HTTPS 6 seats: 10 tricks, matching ledger' "$RUNNER_TEMP/game.log"
+          grep -F 'HTTPS Flutter API: wrong CA refused before admission' "$RUNNER_TEMP/game.log"
+
+  android:
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch)
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: mobile
+      - name: Validate the public engine tag
+        id: engine
+        run: |
+          tag=$(cat mobile/engine.rev)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ github.repository_owner }}/engine
+          ref: refs/tags/${{ steps.engine.outputs.tag }}
+          path: engine
+          persist-credentials: false
+      - name: Validate compatible engine before building
+        run: python3 -B mobile/tool/build_local.py --check-only
+      - name: Flutter SDK
+        run: bash mobile/tool/ci_flutter.sh
+      - name: Prepare native toolchains
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Lint Android and verify the release signing guard
+        working-directory: mobile
+        run: |
+          flutter pub get --enforce-lockfile
+          cd android
+          printf 'flutter.sdk=%s\nsdk.dir=%s\n' "$RUNNER_TEMP/flutter" "$ANDROID_HOME" > local.properties
+          bash gradlew :app:lintDebug
+          if bash gradlew :app:assembleRelease > "$RUNNER_TEMP/refusal.log" 2>&1; then
+            echo "::error::Release APK built without signing inputs"
+            exit 1
+          fi
+          grep -F 'Release signing requires all VISTOKRAT_RELEASE_' "$RUNNER_TEMP/refusal.log"
+      - name: Produce test APKs without a production key
+        run: |
+          python3 -B mobile/tool/build_local.py --local-test
+          python3 -B mobile/tool/check_native.py --apks
+      - name: Refuse stale JNI through the direct Gradle entry point
+        working-directory: mobile/android
+        shell: bash
+        run: |
+          printf 'stale' >> app/src/release/jniLibs/x86_64/libpreferans_engine.so
+          if PREF_ANDROID_TEST_APK=1 bash gradlew :app:assembleLocalRelease --offline \
+            -Ptarget-platform=android-arm64,android-x64 -Psplit-per-abi=true > "$RUNNER_TEMP/stale.log" 2>&1; then
+            echo "::error::Direct Gradle build accepted a changed JNI library"
+            exit 1
+          fi
+          grep -F 'Stale Android engine for x86_64' "$RUNNER_TEMP/stale.log"
+      - name: Prepare manual build artifacts
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          mkdir dist
+          cp mobile/build/local-apks/app-local-{arm64-v8a,x86_64}-release.apk dist/
+          git -C mobile rev-parse HEAD > dist/mobile.commit
+          git -C engine rev-parse HEAD > dist/engine.commit
+          cd dist
+          sha256sum *.apk > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: vistokrat-android-test
+          path: dist/
+          retention-days: 3
+          if-no-files-found: error
+          compression-level: 0
