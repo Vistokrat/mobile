@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -52,6 +53,7 @@ class _Table extends OnlineApi {
   int rev = 1;
   int reads = 0;
   bool lost = false;
+  bool loseNextResponse = false;
   bool between = false;
   bool closed = false;
   bool loseMoveResponse = false;
@@ -143,6 +145,10 @@ class _Table extends OnlineApi {
     nexts.add(rev);
     this.rev++;
     closed = true;
+    if (loseNextResponse) {
+      lost = true;
+      throw const OnlineError('connection');
+    }
   }
 
   @override
@@ -178,6 +184,32 @@ class _Table extends OnlineApi {
   Future<void> forget() async { seat = -1; code = ''; }
   @override
   void close() { seat = -1; code = ''; }
+}
+
+// A vote without a majority changes the tally, but not the game revision
+// or ballot generation. Hold a real pre-vote snapshot across the write.
+class _LateBallot extends _Table {
+  final delayed = Completer<Data>();
+  Data? previous;
+  bool holdNextRead = false;
+
+  @override
+  Future<Data> view() async {
+    final snapshot = await super.view();
+    if (!holdNextRead) return snapshot;
+    holdNextRead = false;
+    previous = snapshot;
+    return delayed.future;
+  }
+
+  @override
+  Future<void> vote(int rev, String id, bool yes) async {
+    votes.add((rev, id, yes));
+    control = {
+      ...control,
+      'vote': <String, dynamic>{...control['vote'] as Data, 'mine': 'yes', 'yes': 2},
+    };
+  }
 }
 
 Future<void> _open(WidgetTester t, _Table table) async {
@@ -287,6 +319,30 @@ void main() {
     await _press(t, 'За');
     expect(table.votes, [(1, 'ballot1', true)]);
     expect(t.takeException(), isNull);
+    await t.pageBack();
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('A late poll cannot reopen voting on the same revision and ballot', (t) async {
+    final table = _LateBallot()..members = 6..seat = 5..ballot('pause');
+    await _open(t, table);
+    table.holdNextRead = true;
+    await _poll(t);
+    final before = table.previous!;
+    expect(before['state']['_control']['vote']['mine'], '');
+    await _press(t, 'За');
+    expect(find.text('Вы за'), findsOneWidget);
+    expect(table.rev, before['rev']);
+    expect(table.control['generation'], before['state']['_control']['generation']);
+    final reads = table.reads;
+    table.delayed.complete(before);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 100));
+    expect(table.reads, reads, reason: 'Observe the late response before the next refresh');
+    expect(find.text('Вы за'), findsOneWidget);
+    expect(find.text('За'), findsNothing);
+    expect(find.text('Против'), findsNothing);
+    expect(table.votes, [(1, 'ballot1', true)]);
     await t.pageBack();
     await t.pumpAndSettle();
   });
@@ -574,6 +630,30 @@ void main() {
     expect(table.actions, isEmpty);
     await t.pageBack();
     await t.pumpAndSettle();
+  });
+
+  testWidgets('Next deal is not repeated while the new score is unavailable', (t) async {
+    final table = _Table()..members = 6..between = true..loseNextResponse = true;
+    await table.create(6, 1);
+    await _open(t, table);
+    final next = find.text('Следующая сдача');
+    await t.tap(next);
+    await t.tap(next);
+    await t.pump();
+    await t.pump();
+    expect(table.nexts, [1]);
+    expect(find.textContaining('Связь прервалась'), findsOneWidget);
+    final reads = table.reads;
+    await t.pump(const Duration(seconds: 1));
+    expect(table.reads, reads + 1);
+    expect(table.nexts, [1]);
+    table.lost = false;
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    expect(table.nexts, [1]);
+    expect(next, findsNothing);
+    expect(find.text('Итоги партии'), findsOneWidget);
+    await _press(t, 'В главное меню');
   });
 
   testWidgets('Lost move response blocks input, retries only reads and shows all six results', (t) async {

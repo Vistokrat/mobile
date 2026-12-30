@@ -32,12 +32,16 @@ jobs:
           set -o pipefail
           python3 -B -m unittest discover -s test -p test_build.py -v 2>&1 | tee "$RUNNER_TEMP/build-tests.log"
           grep -F 'test_incompatible_checkout_refused' "$RUNNER_TEMP/build-tests.log" | grep -F ' ... ok'
+          grep -F 'test_badging_requires_one_unambiguous_minimum' "$RUNNER_TEMP/build-tests.log" | grep -F ' ... ok'
+          grep -F 'test_android_floor_before_local_handoff' "$RUNNER_TEMP/build-tests.log" | grep -F ' ... ok'
+          grep -F 'test_release_handoff_verifies_inputs_and_only_forwards_to_final_build' "$RUNNER_TEMP/build-tests.log" | grep -F ' ... ok'
+          bash test/ci_android_test.sh
           echo '621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  android/gradle/wrapper/gradle-wrapper.jar' | sha256sum --check
       - name: Validate the public engine tag
         id: engine
         run: |
           tag=$(cat mobile/engine.rev)
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\+[1-9][0-9]*)?$ ]]
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -48,7 +52,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ github.repository_owner }}/server
-          ref: refs/tags/v0.2.0
+          ref: refs/tags/v0.2.1
           path: server
           persist-credentials: false
       - name: Check client and server engine versions and generated bridge
@@ -57,12 +61,26 @@ jobs:
           python3 -B mobile/tool/build_local.py --check-only
       - name: Flutter SDK
         run: bash mobile/tool/ci_flutter.sh
-      - name: Analyze and run portable widget tests
+      - name: Build the native engine for the Flutter integration tests
+        run: |
+          cargo build --manifest-path engine/Cargo.toml --target-dir engine/target --lib --locked
+          test -s engine/target/debug/libpreferans_engine.so
+      - name: Analyze and run widget and native integration tests
         working-directory: mobile
         run: |
           flutter pub get --enforce-lockfile
           flutter analyze --no-pub lib test
-          flutter test --no-pub --concurrency=1 test/*_test.dart
+          report="$RUNNER_TEMP/host-tests.json"
+          flutter test --no-pub --concurrency=1 --dart-define=VISTOKRAT_TEST_NATIVE=true \
+            --file-reporter "json:$report" test/*_test.dart
+          jq -sre -f tool/ci_native.jq "$report"
+          # A successful run with skipped native tests must not pass the receipt check.
+          jq -c 'if .type == "testDone" then .skipped = true else . end' "$report" > "$RUNNER_TEMP/skipped.json"
+          if jq -sre -f tool/ci_native.jq "$RUNNER_TEMP/skipped.json" 2> "$RUNNER_TEMP/skipped.log"; then
+            echo "::error::Skipped native tests were counted as passes"
+            exit 1
+          fi
+          grep -F 'Missing native passes' "$RUNNER_TEMP/skipped.log"
           flutter test --no-pub --dart-define=PREF_ONLINE_ROOT=widget-test-only test/online_ui_test.dart
       - name: Play a deal with the Dart client, Go server and Rust engine
         shell: bash
@@ -89,7 +107,7 @@ jobs:
         id: engine
         run: |
           tag=$(cat mobile/engine.rev)
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\+[1-9][0-9]*)?$ ]]
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -103,10 +121,7 @@ jobs:
         run: bash mobile/tool/ci_flutter.sh
       - name: Prepare native toolchains
         run: |
-          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
-          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          bash mobile/tool/ci_android.sh
           rustup target add aarch64-linux-android x86_64-linux-android
           cargo install cargo-ndk --version 4.1.2 --locked
       - name: Lint Android and verify the release signing guard
@@ -125,6 +140,15 @@ jobs:
         run: |
           python3 -B mobile/tool/build_local.py --local-test
           python3 -B mobile/tool/check_native.py --apks
+          for abi in arm64-v8a x86_64; do
+            apk="mobile/build/local-apks/app-local-$abi-release.apk"
+            badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
+            grep -Fq "package: name='com.preferans.preferans'" <<< "$badging"
+            if [[ "$badging" == *android.permission.INTERNET* ]]; then
+              echo "::error::Public test APK requested INTERNET ($abi)"
+              exit 1
+            fi
+          done
       - name: Refuse stale JNI through the direct Gradle entry point
         working-directory: mobile/android
         shell: bash

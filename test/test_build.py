@@ -12,12 +12,52 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 
+class AndroidSupport(unittest.TestCase):
+    def test_badging_requires_one_unambiguous_minimum(self):
+        tools = Path(__file__).resolve().parents[1] / "tool"
+        with patch.object(sys, "path", [str(tools), *sys.path]):
+            native = runpy.run_path(str(tools / "check_native.py"))
+        with tempfile.TemporaryDirectory() as work:
+            sdk = Path(work) / "Android SDK"
+            aapt = sdk / "build-tools/36.0.0" / ("aapt2.exe" if os.name == "nt" else "aapt2")
+            aapt.parent.mkdir(parents=True)
+            aapt.touch()
+            apk = Path(work) / "split file.apk"
+            with patch.dict(os.environ, {"ANDROID_HOME": str(sdk)}, clear=True), \
+                    patch("subprocess.check_output") as run:
+                check = native["check_android_floor"]
+                for badging in ["minSdkVersion:'24'", "sdkVersion:'24'"]:
+                    run.return_value = badging + "\ntargetSdkVersion:'36'\n"
+                    check(apk)
+                    self.assertEqual(run.call_args.args[0], [aapt, "dump", "badging", apk])
+                for badging in ["targetSdkVersion:'24'", "minSdkVersion:'23'",
+                                "sdkVersion:'25'", "minSdkVersion:'24'\nsdkVersion:'28'",
+                                "minSdkVersion:'24beta'", "minSdkVersion:'24' unexpected"]:
+                    with self.subTest(badging=badging):
+                        run.return_value = badging
+                        with self.assertRaisesRegex(SystemExit, "minSdk"):
+                            check(apk)
+                run.side_effect = subprocess.CalledProcessError(1, ["aapt2"])
+                with self.assertRaises(subprocess.CalledProcessError):
+                    check(apk)
+                aapt.unlink()
+                with self.assertRaisesRegex(SystemExit, "aapt2"):
+                    check(apk)
+
+
 class BuildContract(unittest.TestCase):
     def setUp(self):
         area = tempfile.TemporaryDirectory()
         self.addCleanup(area.cleanup)
         self.root = Path(area.name).resolve()
         self.mobile = self.root / "client checkout"
+        sdk = self.root / "Android SDK"
+        executable = "aapt2.exe" if os.name == "nt" else "aapt2"
+        aapt = sdk / "build-tools/36.0.0" / executable
+        aapt.parent.mkdir(parents=True)
+        aapt.touch()
+        self.enterContext(patch.dict(os.environ, {"ANDROID_HOME": str(sdk)}))
+        self.badging = self.enterContext(patch("subprocess.check_output", return_value="sdkVersion:'24'\n"))
         (self.mobile / "tool").mkdir(parents=True)
         self.script = self.mobile / "tool/build_local.py"
         shutil.copyfile(Path(__file__).resolve().parents[1] / "tool/build_local.py", self.script)
@@ -90,6 +130,7 @@ class BuildContract(unittest.TestCase):
         self.assertEqual(apk.args[0][apk.args[0].index("--flavor") + 1], "local")
         self.assertEqual(apk.kwargs["env"]["PREF_ANDROID_TEST_APK"], "1")
         self.assertNotIn("PREF_LOCAL_ONLINE", apk.kwargs["env"])
+        self.assertEqual(self.badging.call_count, 2)
         for abi in ("arm64-v8a", "x86_64"):
             path = self.mobile / f"build/local-apks/app-local-{abi}-release.apk"
             with ZipFile(path) as archive:
@@ -112,10 +153,24 @@ class BuildContract(unittest.TestCase):
             run.assert_not_called()
         self.assertFalse((self.mobile / "build").exists())
 
-    def test_explicit_config_uses_local_flavor_and_strips_release_inputs(self):
+    def public_fixture(self):
         path = self.root / "public.json"
         ca = b"-----BEGIN CERTIFICATE-----\nZml4dHVyZQ==\n-----END CERTIFICATE-----"
         path.write_text(json.dumps({"PREF_ONLINE_ROOT": base64.b64encode(ca).decode()}))
+        return path
+
+    def test_android_floor_before_local_handoff(self):
+        for args in (["--local-test"], ["--config", str(self.public_fixture())]):
+            with (self.subTest(args=args), patch.object(sys, "argv", [str(self.script), *args]),
+                  patch("shutil.which", return_value="flutter"),
+                  patch("subprocess.run", side_effect=self.fake_local_apks)):
+                self.badging.side_effect = ["sdkVersion:'24'\n", "sdkVersion:'29'\n"]
+                with self.assertRaisesRegex(SystemExit, "minSdk"):
+                    runpy.run_path(str(self.script), run_name="__main__")
+                self.assertFalse((self.mobile / "build/local-apks").exists())
+
+    def test_explicit_config_uses_local_flavor_and_strips_release_inputs(self):
+        path = self.public_fixture()
         with (patch.object(sys, "argv", [str(self.script), "--config", str(path)]),
               patch.dict(os.environ, {"VISTOKRAT_RELEASE_KEY_ALIAS": "release-fixture"}),
               patch("shutil.which", return_value="flutter"),
@@ -159,6 +214,13 @@ class BuildContract(unittest.TestCase):
                 self.assertTrue(inputs.keys().isdisjoint(call.kwargs["env"]))
             self.assertNotIn("--flavor", apk.args[0])
             self.assertTrue(inputs.items() <= apk.kwargs["env"].items())
+            self.assertEqual(self.badging.call_count, 2)
+            for call in self.badging.call_args_list:
+                self.assertTrue(inputs.keys().isdisjoint(call.kwargs["env"]))
+            self.badging.side_effect = ["minSdkVersion:'24'\n", "minSdkVersion:'29'\n"]
+            with self.assertRaisesRegex(SystemExit, "minSdk"):
+                runpy.run_path(str(self.script), run_name="__main__")
+            self.badging.side_effect = None
             digest = "f" * 64
             with self.assertRaisesRegex(SystemExit, "Unexpected signing certificate"):
                 runpy.run_path(str(self.script), run_name="__main__")

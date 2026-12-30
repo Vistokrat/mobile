@@ -9,6 +9,7 @@ import 'package:preferans/main.dart';
 import 'package:preferans/player_hub.dart';
 import 'package:preferans/practice.dart';
 import 'journey_probe.dart';
+import 'support/host_engine.dart';
 
 void main() {
   testWidgets('A timed deal survives practice and a profile switch at 320 dp',
@@ -22,7 +23,7 @@ void main() {
       ..createSync(recursive: true);
     final engine = (await t.runAsync(() => Engine.start(
       testFolder: folder,
-      library: File('../engine/target/debug/preferans_engine.dll').absolute.path,
+      library: hostEnginePath,
     )))!;
     addTearDown(() async {
       await engine.log.flush();
@@ -193,5 +194,5 @@ void main() {
     await t.pump(const Duration(seconds: 3));
     final abandoned = await native({'op': 'load', 'game': fresh['id']});
     expect(abandoned['rev'], copy['rev']);
-  }, skip: !Platform.isWindows);
+  }, skip: !runHostEngineTests);
 }

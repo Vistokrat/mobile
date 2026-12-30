@@ -2,6 +2,13 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## 0.1.15+32
+
+- Adapt the menu, bidding and scores to larger type on narrow screens. Keep the turn, contract and legal cards visible. Cancel a drag when the table resizes.
+- Reject stale responses and invalid projections of other hands. Guard against resubmitting an accepted action after a disconnect.
+- Use engine `0.1.1+2` with the previous network compatibility identifier. Game rules are unchanged.
+- Verify each APK’s minimum Android version. Update AGP and Kotlin and repair Android SDK discovery in CI.
+
 ## 0.1.15+31
 
 - Keep the selected pool target when reselecting Sochi. Show the same deal number in the menu and at the table.

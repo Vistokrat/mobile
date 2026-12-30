@@ -31,12 +31,32 @@ def apk_stamp(path):
     return info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
+def check_android_floor(apk):
+    """Check the merged APK, including any requirements from Android plugins."""
+    home = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    if not home and os.name == "nt" and os.environ.get("LOCALAPPDATA"):
+        home = Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk"
+    executable = "aapt2.exe" if os.name == "nt" else "aapt2"
+    aapt = Path(home) / "build-tools/36.0.0" / executable if home else None
+    if aapt is None or not aapt.is_file():
+        raise SystemExit("Set ANDROID_HOME to the SDK with build-tools 36.0.0 (aapt2).")
+    report = subprocess.check_output(
+        [aapt, "dump", "badging", apk], text=True, encoding="utf-8", timeout=30,
+        env={k: v for k, v in os.environ.items() if k not in SIGNING})
+    # Build-tools releases use either label. targetSdkVersion is a different field.
+    floors = re.findall(r"^(?:sdkVersion|minSdkVersion):(.*)$", report, re.MULTILINE)
+    if floors != ["'24'"]:
+        raise SystemExit(f"{apk.name}: expected exactly one minSdk 24 (Android 7.0)")
+    print(f"{apk.name}: minSdk 24 (Android 7.0)")
+
+
 def collect_local_apks(previous):
     selected = {}
     for abi, paths in local_outputs().items():
         changed = [p for p in paths if apk_stamp(p) not in (None, previous[p])]
         if len(changed) != 1 or not is_zipfile(changed[0]):
             raise SystemExit(f"Expected one fresh local APK for {abi}. Rebuild from clean outputs.")
+        check_android_floor(changed[0])
         selected[abi] = changed[0]
     target = MOBILE / "build/local-apks"
     target.mkdir(parents=True, exist_ok=True)
@@ -62,6 +82,7 @@ def verify_release_apks(previous, pin, env):
                            report.stdout, re.M)
         if len(certs) != 1 or certs[0].lower() != pin.replace(":", "").lower():
             raise SystemExit(f"Unexpected signing certificate: {path.name}")
+        check_android_floor(path)
 
 
 def check_release_signing(env):

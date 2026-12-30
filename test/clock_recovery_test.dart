@@ -6,6 +6,7 @@ import 'package:preferans/bridge/frb_generated.dart';
 import 'package:preferans/engine.dart';
 import 'package:preferans/live_table.dart';
 import 'live_table_test.dart' show state;
+import 'support/host_engine.dart';
 
 Data turn(int revision) => {
   'rev':revision,'game':'clock-test','state':{
@@ -30,7 +31,7 @@ void main(){
   testWidgets('Resuming at the deadline commits one real Rust decision and restores control',(t)async{
     final folder=Directory('build/test_native/${uniqueId()}')..createSync(recursive:true);
     final engine=(await t.runAsync(()=>Engine.start(testFolder:folder,
-      library:File('../engine/target/debug/preferans_engine.dll').absolute.path)))!;
+      library:hostEnginePath)))!;
     addTearDown(()async{
       await engine.log.flush();
       RustLib.dispose();
@@ -60,7 +61,7 @@ void main(){
     expect(table.clock!.free,greaterThan(0));
     expect((await call({'op':'replay'}))['verified'],3);
     await t.pumpWidget(const SizedBox());
-  },skip:!Platform.isWindows);
+  },skip: !runHostEngineTests);
 
   testWidgets('deadline tap and failed timeout retry share one token and one revision',(t)async{
     final engine=_ClockEngine();

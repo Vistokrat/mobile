@@ -12,14 +12,18 @@ final class ClientBuild {
   final String engine;
   final int rules;
 
+  // Only this dependency rebuild was checked against the previous protocol.
+  // Keep the native build intact for diagnostics and reject unknown suffixes.
+  String get _wireEngine => engine == '0.1.1+2' ? '0.1.1' : engine;
+
   Map<String, String> headers() {
-    if (!_version.hasMatch(app) || !_version.hasMatch(engine) ||
+    if (!_version.hasMatch(app) || !_version.hasMatch(_wireEngine) ||
         rules < 1 || rules > 65535) {
       throw const OnlineError('build_unavailable');
     }
     return {
       '${_prefix}App': app,
-      '${_prefix}Engine': engine,
+      '${_prefix}Engine': _wireEngine,
       '${_prefix}Protocol': '$onlineProtocol',
       '${_prefix}Rules': '$rules',
     };
@@ -57,11 +61,11 @@ final class RoomCompatibility {
     }
     final engine = read('Engine');
     final update = read('Update');
-    // The local server release has been tested with exactly these two clients.
+    // The local server release has been tested with these two wire versions.
     // A newer server must explicitly join the compatibility matrix.
     if (engine != '0.1.1' ||
-        !((local.engine == engine && update == 'current') ||
-            (local.engine == '0.1.0' && update == 'recommended'))) {
+        !((local._wireEngine == engine && update == 'current') ||
+            (local._wireEngine == '0.1.0' && update == 'recommended'))) {
       throw const OnlineError('server_incompatible');
     }
     return RoomCompatibility(local, engine, update == 'recommended');

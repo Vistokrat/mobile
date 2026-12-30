@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:preferans/guide.dart';
 import 'package:preferans/engine.dart';
 import 'package:preferans/bridge/frb_generated.dart';
+import 'support/host_engine.dart';
 
 void main() {
   test('Every challenge has one solution, one legal miss and one revoke per hand', () {
@@ -121,7 +122,7 @@ void main() {
   test('Default convention examples match a record made through the Rust engine', () async {
     final folder=Directory('build/test_native/${uniqueId()}')..createSync(recursive:true);
     final engine=await Engine.start(testFolder:folder,
-      library:File('../engine/target/debug/preferans_engine.dll').absolute.path);
+      library:hostEnginePath);
     addTearDown(()async {
       await engine.log.flush();
       RustLib.dispose();
@@ -147,5 +148,5 @@ void main() {
       },reason:profile);
       expect(ledger['whists'][0],profile=='rostov'?[0,40,60]:[0,0,0],reason:profile);
     }
-  },skip:!Platform.isWindows);
+  },skip: !runHostEngineTests);
 }

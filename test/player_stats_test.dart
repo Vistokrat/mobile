@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:preferans/bridge/frb_generated.dart';
 import 'package:preferans/engine.dart';
 import 'package:preferans/player_stats.dart';
+import 'support/host_engine.dart';
 
 class _Engine implements Engine {
   _Engine(this.responses);
@@ -58,7 +59,7 @@ void main() {
       ..createSync(recursive: true);
     final engine = await Engine.start(
       testFolder: folder,
-      library: File('../engine/target/debug/preferans_engine.dll').absolute.path,
+      library: hostEnginePath,
     );
     addTearDown(() async {
       await engine.log.flush();
@@ -96,7 +97,7 @@ void main() {
       },
     ]);
     expect(await rows('second'), isEmpty);
-  }, skip: !Platform.isWindows);
+  }, skip: !runHostEngineTests);
 
   testWidgets('Contract credit follows the scorer and the rules filter', (tester) async {
     final engine = _Engine([() async => {'rows': [

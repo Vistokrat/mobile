@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:preferans/engine.dart';
 import 'package:preferans/nearby.dart';
 import 'package:preferans/pool_board.dart';
 import 'package:preferans/scores.dart';
+import 'package:preferans/l10n/strings.dart';
+
+import 'support/table_fonts.dart';
 
 Data _table(int count) {
   final zeros = List.filled(count, 0);
@@ -37,10 +39,10 @@ Future<void> _open(WidgetTester t, Data data) async {
   ));
   await t.tap(find.text('Открыть'));
   await t.pumpAndSettle();
-  expect(find.text('Счёт партии'), findsOneWidget);
+  expect(find.text(msgText('scores_001')), findsOneWidget);
   expect(find.byKey(const Key('score-simple')), findsOneWidget);
   expect(find.byType(PoolBoard), findsNothing);
-  expect(find.text('Готово').hitTestable(), findsOneWidget);
+  expect(find.text(msgText('scores_003')).hitTestable(), findsOneWidget);
   expect(t.takeException(), isNull);
 }
 
@@ -52,14 +54,29 @@ Future<void> _detail(WidgetTester t) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(() async {
-    for (final font in ['Manrope', 'Lora', 'MaterialIcons']) {
-      final loader = FontLoader(font)..addFont(rootBundle.load(
-        font == 'MaterialIcons' ? 'fonts/MaterialIcons-Regular.otf' : 'assets/fonts/$font.ttf',
-      ));
-      await loader.load();
-    }
-  });
+  setUp(loadTableFonts);
+
+  for (final locale in ['ru', 'en']) {
+    testWidgets('Three balances fit without scrolling at large type ($locale)', (t) async {
+      addTearDown(() => appLanguage.value = 'ru');
+      appLanguage.value = locale;
+      t.platformDispatcher.textScaleFactorTestValue = 1.45;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      final data = _table(3)
+        ..['names'] = ['Игрок 1', 'Бот 1', 'Бот 2']
+        ..['viewer'] = 0
+        ..['balances'] = [84, -36, -48];
+      await _open(t, data);
+      final mine = find.byKey(const Key('viewer-balance'));
+      expect(t.getCenter(mine).dx, greaterThan(230));
+      expect(find.text('Бот 2').hitTestable(), findsOneWidget);
+      expect(t.getBottomLeft(find.text('Бот 2')).dy,
+          lessThan(t.getTopLeft(find.text(msgText('scores_003'))).dy));
+      expect(find.byKey(const Key('score-pool')).hitTestable(), findsOneWidget);
+      await _detail(t);
+      expect(find.byType(PoolBoard), findsOneWidget);
+    });
+  }
 
   testWidgets('Narrow score names wrap and each seat has readable directional whists',(t)async{
     t.platformDispatcher.textScaleFactorTestValue=1.3;

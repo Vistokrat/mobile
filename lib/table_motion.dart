@@ -203,8 +203,10 @@ class _TrickPanel extends StatelessWidget {
     final others = turn.seats.where((s) => s != turn.bottom).toList();
     return LayoutBuilder(builder:(context,box) {
       final w=box.maxWidth;
-      final size=math.min(compact?57.0:78.0,(w-28)/math.max(3,current.length));
-      final height=size*1.46+(compact?38:56);
+      final size=math.min(compact?48.0:78.0,(w-28)/math.max(3,current.length));
+      final captionHeight=math.max(compact?26.0:22.0,MediaQuery.textScalerOf(context).scale(13)*1.5);
+      final height=size*1.46+captionHeight+(compact?8:34);
+      final step=compact ? math.min(size*1.38,(w-12)/math.max(3,current.length)) : size;
       Offset place(int seat) {
         if (seat==turn.bottom) return Offset(w*.5,height*1.55);
         final i=others.indexOf(seat);
@@ -243,7 +245,12 @@ class _TrickPanel extends StatelessWidget {
             // Slide earlier cards sideways to make room for the incoming card.
             final moving = i < cards.length - 1 && take < 1;
             final angle=i-(cards.length-1)/2 + (moving ? (1-enter)*.5 : 0);
-            final target=Offset(w*.5+angle*size,height*.5-5+angle.abs()*4);
+            // While the trick is held, the caption sits above the cards.
+            // During play each seat has its own caption below its card.
+            final centerY=collect && take<1
+                ? (height+captionHeight)/2
+                : (height-captionHeight)/2 + angle.abs()*2;
+            final target=Offset(w*.5+angle*step,centerY);
             final u=i==cards.length-1 ? enter : 1.0;
             final pulled=landing!=null && landing!.card==play['card'] && !moving;
             final start=pulled ? Offset(w/2,height/2)+landing!.from : place(seat);
@@ -259,11 +266,11 @@ class _TrickPanel extends StatelessWidget {
                     ..scaleByDouble(scale,scale,1,1),
                   child:faces[card]!)))));
             if(!collect || take==1) {
-              children.add(Positioned(top:height-22,left:0,width:size,
-                child:Transform.translate(offset:Offset(target.dx-size/2,0),child:names[seat]!)));
+              children.add(Positioned(top:height-captionHeight,left:0,width:step,
+                child:Transform.translate(offset:Offset(target.dx-step/2,0),child:names[seat]!)));
             }
           }
-          if(collect && enter>.8) {
+          if(collect && (holding || cards.isEmpty)) {
             children.add(Positioned(left:0,right:0,top:cards.isEmpty?height*.43:0,
               child:Text(msgText('table_motion_001', [turn.name(winner)]),
                 textAlign:TextAlign.center,style:_gold,maxLines:1,overflow:TextOverflow.ellipsis)));

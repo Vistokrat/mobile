@@ -24,20 +24,34 @@ class _LobbyTableState extends State<LobbyTable>{
   Widget build(BuildContext context)=>Stack(children:[
     SafeArea(child:LayoutBuilder(builder:(context,box){
       final compact=box.maxHeight<620 || MediaQuery.textScalerOf(context).scale(16)>20;
-      final height=compact ? (box.maxHeight-478).clamp(0.0,128.0)
-        : math.min(box.maxWidth*.72,(box.maxHeight*.37).clamp(115.0,300.0));
+      final height=compact ? (box.maxHeight-476).clamp(0.0,128.0)
+        : math.min(box.maxWidth*.7,(box.maxHeight*.346).clamp(115.0,288.0));
+      final title=FittedBox(fit:BoxFit.scaleDown,child:Text(appTitle,style:TextStyle(
+        color:ivory,fontFamily:'Lora',fontSize:compact?31:41,fontWeight:FontWeight.w600,letterSpacing:1,
+        shadows:const [Shadow(color:Color(0x94031511),offset:Offset(0,2),blurRadius:3)])));
       final content=SingleChildScrollView(controller:_scroll,child:ConstrainedBox(constraints:BoxConstraints(minHeight:box.maxHeight),
         child:Center(child:Container(constraints:const BoxConstraints(maxWidth:456),
-          padding:EdgeInsets.symmetric(horizontal:box.maxWidth<360?19:28,vertical:compact?12:24),
+          padding:EdgeInsets.fromLTRB(box.maxWidth<360?18:28,compact?9:46,
+              box.maxWidth<360?18:28,compact?10:21),
           child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-            FittedBox(fit:BoxFit.scaleDown,child:Text(appTitle,style:TextStyle(
-              color:ivory,fontFamily:'Lora',fontSize:compact?33:41,fontWeight:FontWeight.w600,letterSpacing:1,
-              shadows:const [Shadow(color:Color(0x94031511),offset:Offset(0,2),blurRadius:3)]))),
+            if(compact)
+              Padding(padding:const EdgeInsets.symmetric(horizontal:34),child:title)
+            else ...[
+              title,
+              const SizedBox(height:4),
+              Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+                const SizedBox(width:32,child:Divider(color:Color(0x88f6d593))),
+                Padding(padding:const EdgeInsets.symmetric(horizontal:13),
+                  child:Text(msgText('menuGame').toUpperCase(),style:const TextStyle(
+                    color:_shine,letterSpacing:3,fontSize:11,fontWeight:FontWeight.w700))),
+                const SizedBox(width:32,child:Divider(color:Color(0x88f6d593))),
+              ]),
+            ],
             if(height>=36)...[
-              SizedBox(height:compact?6:14),
+              SizedBox(height:compact?6:4),
               SizedBox(height:height,child:const RepaintBoundary(child:_Fan())),
             ],
-            SizedBox(height:compact?4:14),
+            SizedBox(height:compact?10:12),
             ...widget.actions,
           ])))));
       if(!compact || MediaQuery.disableAnimationsOf(context)) return content;
@@ -195,16 +209,26 @@ class ModeTile extends StatelessWidget{
         foregroundColor: ivory,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       ),
-      child: Column(children: [
-        if(MediaQuery.sizeOf(context).height>=700 && MediaQuery.textScalerOf(context).scale(16)<=20)...[
-          _Mark(icon, _shine),
-          const SizedBox(height: 5),
-        ],
-        Text(label, textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-        Text(subtitle, textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 12, color: _shine, height: 1.25)),
-      ]),
+      child: LayoutBuilder(builder:(context,box){
+        final wide=box.maxWidth>=222;
+        final text=Column(mainAxisSize:MainAxisSize.min,
+          crossAxisAlignment:wide?CrossAxisAlignment.start:CrossAxisAlignment.center,children:[
+          Text(label,textAlign:wide?TextAlign.start:TextAlign.center,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          Text(subtitle,textAlign:wide?TextAlign.start:TextAlign.center,
+            style: const TextStyle(fontSize: 12, color: _shine, height: 1.25)),
+        ]);
+        if(wide){
+          return Padding(padding:const EdgeInsets.symmetric(horizontal:12),
+            child:Row(children:[_Mark(icon,_shine),const SizedBox(width:14),Expanded(child:text)]));
+        }
+        return Column(mainAxisSize:MainAxisSize.min,children:[
+          if(MediaQuery.sizeOf(context).height>=700 && MediaQuery.textScalerOf(context).scale(16)<=20)...[
+            _Mark(icon,_shine),const SizedBox(height:5),
+          ],
+          text,
+        ]);
+      }),
     ),
   );
 }
@@ -226,7 +250,7 @@ class LobbyModes extends StatelessWidget {
     // Bluetooth peers require an AOT build. A widget test may simulate the
     // Android theme on a desktop, so check the operating system itself.
     final hideNearby = kDebugMode && !kIsWeb && Platform.isAndroid;
-    final pair = hideNearby ? right : box.maxWidth < MediaQuery.textScalerOf(context).scale(15) * 13
+    final pair = hideNearby ? right : box.maxWidth < MediaQuery.textScalerOf(context).scale(15) * 15
         ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             left, const SizedBox(height: 10), right,
           ])
@@ -320,10 +344,9 @@ class MenuTabs extends StatelessWidget {
           child: FractionallySizedBox(widthFactor: 1/3, heightFactor: 1, child: Stack(
             alignment: Alignment.topCenter,
             children: [
-              Positioned.fill(child: Padding(
-                padding: const EdgeInsets.fromLTRB(5, 4, 5, 1),
-                child: DecoratedBox(decoration: claySurface(radius: 17, inset: true)),
-              )),
+              const Positioned.fill(child: DecoratedBox(decoration:BoxDecoration(
+                gradient:RadialGradient(center:Alignment.topCenter,radius:1.04,
+                  colors:[Color(0x23ffda84),Color(0x00ffda84)])))),
               const DecoratedBox(
                 key: Key('tab-indicator'),
                 decoration: BoxDecoration(

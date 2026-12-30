@@ -78,7 +78,7 @@ void main() {
     }
     expect(validConfigName('Сочи · 3'),true);
     for(final text in ['','../x','x\n','<script>','x\u202ey']){
-      expect(validConfigName(text),false);
+      expect(validConfigName(text),isFalse);
     }
   });
 
@@ -98,11 +98,13 @@ void main() {
   const channel=MethodChannel('preferans/config-files');
   String? saved, incoming, exported;
   int writes=0;
+  int imports=0;
   setUp((){
     saved=null;
     incoming=null;
     exported=null;
     writes=0;
+    imports=0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel,(call)async{
       switch(call.method){
@@ -113,7 +115,9 @@ void main() {
           saved=args['value'];
           writes++;
           return true;
-        case 'import': return incoming;
+        case 'import':
+          imports++;
+          return incoming;
         case 'export': exported=call.arguments as String;return true;
         default:throw MissingPluginException();
       }
@@ -204,11 +208,23 @@ void main() {
     expect(writes,2);
     expect(find.text('Свой стол · 2'),findsOneWidget);
     final before=saved;
-    incoming='{"secret":"not a setup"}';
-    await tap(find.byKey(const Key('config-import')));
-    expect(saved,before);
-    expect(writes,2);
-    expect(find.byKey(const Key('config-confirm')),findsNothing);
+    final json = example().encode();
+    for (final input in [
+      '{"secret":"not a setup"}',
+      json.substring(0, json.length - 1),
+      json.replaceFirst('{', r'{"\u0074arget":20,'),
+      json.replaceFirst('{', '{"extra":true,'),
+      '$json${' ' * maxConfigBytes}',
+    ]) {
+      incoming = input;
+      final previousImports = imports;
+      await tap(find.byKey(const Key('config-import')));
+      expect(imports, previousImports + 1);
+      expect(saved,before);
+      expect(writes,2);
+      expect(find.byKey(const Key('config-confirm')),findsNothing);
+      expect(find.text('Свой стол'),findsOneWidget);
+    }
     expect(tester.takeException(),isNull);
   });
 

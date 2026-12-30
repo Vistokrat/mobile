@@ -8,7 +8,7 @@ import 'package:preferans/setup.dart';
 import 'package:preferans/l10n/strings.dart';
 import 'package:preferans/player_hub.dart';
 import 'package:preferans/clay.dart';
-import 'package:flutter/services.dart';
+import 'support/table_fonts.dart';
 import 'table_test.dart' show capture,shot;
 
 class _FirstLaunch implements Engine {
@@ -48,13 +48,7 @@ class _DelayedEngine implements Engine {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(()async{
-    for(final font in ['Manrope','Lora','MaterialIcons']){
-      final loader=FontLoader(font)..addFont(rootBundle.load(
-        font=='MaterialIcons'?'fonts/MaterialIcons-Regular.otf':'assets/fonts/$font.ttf'));
-      await loader.load();
-    }
-  });
+  setUp(loadTableFonts);
   testWidgets('First lesson follows the phone until the player saves a language',(t)async{
     final engine=_FirstLaunch();
     t.platformDispatcher.localeTestValue=const Locale('en','US');
@@ -91,6 +85,34 @@ void main() {
     final two=PlayerBook.onDevice(null,'ru').select('second',name:'Player 1');
     expect(two.withLanguage('en').items,two.items);
   });
+  for (final locale in ['ru', 'en']) {
+    testWidgets('Larger mode titles at 320 dp stack instead of breaking into columns ($locale)',(t)async {
+      addTearDown(() => appLanguage.value = 'ru');
+      appLanguage.value = locale;
+      t.view.devicePixelRatio=1;
+      t.view.physicalSize=const Size(320,569);
+      t.platformDispatcher.textScaleFactorTestValue=1.45;
+      addTearDown(t.view.reset);
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      var started=false;
+      await t.pumpWidget(MaterialApp(theme:clayTheme(),home:Scaffold(
+        bottomNavigationBar: MenuTabs(selected:1,onChanged:(_){}),
+        body:LobbyTable(actions:[
+          GoldAction(label:msgText('application_019'),subtitle:msgText('application_020', ['Sochi', 1]),onTap:()=>started=true),
+          TextButton.icon(icon:const Icon(Icons.add_circle_outline),label:Text(msgText('application_021')),onPressed:()=>started=true),
+          LobbyModes(online:(){},nearby:(){},manual:(){}),
+        ]))));
+      await t.pumpAndSettle();
+      expect(t.getTopLeft(find.text(msgText('application_037'))).dy,
+          greaterThan(t.getBottomLeft(find.text(msgText('modeNearby'))).dy));
+      expect(find.text(msgText('modeManual')).hitTestable(),findsOneWidget);
+      expect(find.text(msgText('application_019')).hitTestable(),findsOneWidget);
+      await t.tap(find.bySemanticsLabel(msgText('menu_004')));
+      await t.pumpAndSettle();
+      expect(started,isFalse);
+      expect(t.takeException(),isNull);
+    });
+  }
   testWidgets('Modes fit above navigation at 320 dp and 130% without scrolling',(t)async{
     t.view.devicePixelRatio=1;
     t.view.physicalSize=const Size(320,600);

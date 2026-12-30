@@ -7,12 +7,16 @@ const _suitMarks = {
 /// Local selection only. Submit the engine's original action, never a derived ID.
 class _BidPicker extends StatefulWidget {
   const _BidPicker({
+    required this.header,
+    required this.special,
     required this.cells,
     required this.pass,
     required this.order,
     required this.onSubmit,
   });
 
+  final List<Widget> header;
+  final List<Widget> special;
   final Map<(String, String), _Json> cells;
   final _Json? pass;
   final bool order;
@@ -54,6 +58,7 @@ class _BidPickerState extends State<_BidPicker> {
               shape: const StadiumBorder(),
               padding: const EdgeInsets.symmetric(vertical: 8),
               minimumSize: const Size(0, 48),
+              animationDuration: Duration.zero,
               elevation: 0,
               shadowColor: Colors.transparent,
               backgroundColor: Colors.transparent,
@@ -113,12 +118,17 @@ class _BidPickerState extends State<_BidPicker> {
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
       ),
     );
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    final choices = <Widget>[
+      ...widget.header,
       if (label.endsWith(' втёмную'))
         Padding(padding: EdgeInsets.only(bottom: 8),
           child: Text(msgText('bid_picker_012'), style: _gold, textAlign: TextAlign.center)),
+      if (MediaQuery.sizeOf(context).height >= 650)
+        Padding(padding:const EdgeInsets.fromLTRB(6,0,6,6),child:Text(msgText('auctionLevel'),style:_light)),
       LayoutBuilder(builder: (context, size) {
-        if (size.maxWidth >= 288 && MediaQuery.textScalerOf(context).scale(18) <= 23) {
+        // Each choice has a 48 dp hit target and 2 dp of padding on either side.
+        if (size.maxWidth >= levels.length * (kMinInteractiveDimension + 4) &&
+            MediaQuery.textScalerOf(context).scale(18) <= 23) {
           return Row(children: levels);
         }
         return Column(children: [
@@ -127,7 +137,10 @@ class _BidPickerState extends State<_BidPicker> {
           Row(children: levels.skip(3).toList()),
         ]);
       }),
-      const SizedBox(height: 8),
+      if (MediaQuery.sizeOf(context).height >= 650)
+        Padding(padding:const EdgeInsets.fromLTRB(6,10,6,6),
+          child:Text(level=='Мизер' ? msgText('live_table_010') : msgText('auctionSuit'),style:_light))
+      else const SizedBox(height:8),
       Row(children: [
         for (final entry in _suitMarks.entries)
           _choice('bid-strain-${entry.key}', gameTerm(entry.value),
@@ -136,8 +149,10 @@ class _BidPickerState extends State<_BidPicker> {
                 ? () => setState(() => _selection = (level, entry.key)) : null,
             red: entry.key == 'червы' || entry.key == 'бубны'),
       ]),
-      const SizedBox(height: 14),
-      Row(children: [
+      ...widget.special,
+      const SizedBox(height: 8),
+    ];
+    final actions = Row(children: [
         if (pass != null) ...[
           Expanded(flex: 2, child: DecoratedBox(
             decoration: claySurface(radius: 40),
@@ -161,7 +176,18 @@ class _BidPickerState extends State<_BidPicker> {
           const SizedBox(width: 10),
         ],
         Expanded(flex: 3, child: submit),
-      ]),
-    ]);
+      ]);
+    // Keep the actual bid and pass available even when long names or a clock
+    // make the sheet scroll. A very short split-screen can scroll as a whole.
+    return LayoutBuilder(builder: (context, size) {
+      if (size.maxHeight < 200) {
+        return ListView(shrinkWrap: true, children: [...choices, actions]);
+      }
+      return Column(mainAxisSize: MainAxisSize.min, children: [
+        Flexible(child: ListView(shrinkWrap: true, children: choices)),
+        const SizedBox(height: 6),
+        actions,
+      ]);
+    });
   }
 }
