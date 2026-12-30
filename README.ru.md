@@ -2,13 +2,15 @@
 
 # Vistokrat для Android
 
-[English](README.md) · **Русский** &nbsp; / &nbsp; `v0.1.15+31` · [Весь проект](https://github.com/Vistokrat/workspace/blob/main/README.ru.md) · [Проверки](.github/workflows/mobile.yml)
+[English](README.md) · **Русский** &nbsp; / &nbsp; `v0.1.15+32` · [Весь проект](https://github.com/Vistokrat/workspace/blob/main/README.ru.md) · [Проверки](.github/workflows/mobile.yml)
 
 Клиент преферанса на Flutter. На телефоне можно научиться играть, сыграть с ботами, вести счёт очной партии или открыть стол по Bluetooth. Для «Играть онлайн» нужна специальная сборка с открытым сертификатом локального сервера.
 
 [Как установить и запустить](HOWTOINSTALL.ru.md) · [Интерфейсы и совместимость](ICD.ru.md) · [Изменения](CHANGELOG.ru.md)
 
 [Онлайн-профиль, приглашения и рейтинг](docs/online-play.ru.md) · [Сохранённые настройки стола](docs/configurations.ru.md)
+
+**Android 7.0 (API 24) и новее** · [Тестовые APK](https://github.com/Vistokrat/mobile/releases/tag/v0.1.15%2B32) для ARM64 и x86_64. Сборки содержат локальную игру и Bluetooth. Для «Играть онлайн» соберите отдельный тестовый клиент с сертификатом своего сервера.
 
 <p align="center">
   <img src="docs/menu.png" width="30%" alt="Выбор режима">
@@ -37,7 +39,7 @@ flutter test --no-pub test/startup_test.dart test/platform_audio_test.dart test/
 
 За правила и сохранения отвечает Rust из отдельного репозитория `engine`. За комнаты отвечает `server`. Сначала добавьте функцию в её предметную область рядом с тестами. Новую зависимость от Android спрячьте в адаптере. При изменении протокола обновите ICD и проверьте обе стороны, включая отказ старой версии.
 
-Версия клиента задана в [pubspec.yaml](pubspec.yaml), версия движка для сборки в [engine.rev](engine.rev). Тег клиента имеет вид `v0.1.15+31`. Изменение макета не требует следующей версии сервера.
+Версия клиента задана в [pubspec.yaml](pubspec.yaml), версия движка для сборки в [engine.rev](engine.rev). Тег клиента имеет вид `v0.1.15+32`. Изменение макета не требует следующей версии сервера.
 
 ## Ресурсы
 

@@ -2,7 +2,7 @@
 
 **English** · [Русский](ICD.ru.md)
 
-The release combination under test is mobile `v0.1.15+31`, engine `v0.1.1` and server `v0.2.0`. The Vistokrat rename keeps the Android application ID `com.preferans.preferans` and Dart package name `preferans`. The client version, API version and game revision advance independently.
+The release combination under test is mobile `v0.1.15+32`, engine `v0.1.1+2` and server `v0.2.1`. The Vistokrat rename keeps the Android application ID `com.preferans.preferans` and Dart package name `preferans`. The client version, API version and game revision advance independently.
 
 ## UI and engine
 
@@ -33,9 +33,11 @@ The shared Flutter client starts in [lib/main.dart](lib/main.dart). It selects p
 
 ## Local server
 
-The app reads the Android package version and queries the loaded Rust library. Engine 0.1.1 supports `compatibility`. With 0.1.0 the app reads the engine number via `logs` in a new empty temporary directory. It never opens the player's database for this check.
+The app reads the Android package version and queries the loaded Rust library. Engine 0.1.1+2 supports `compatibility`. With 0.1.0 the app reads the engine number via `logs` in a new empty temporary directory. It never opens the player's database for this check.
 
-Every request, including resume, sends `X-Vistokrat-App` (0.1.15), `X-Vistokrat-Engine` (0.1.1 or 0.1.0), `X-Vistokrat-Protocol` (2) and `X-Vistokrat-Rules` (1). On success the [client](lib/online_version.dart) checks the protocol, rule edition and server engine 0.1.1. It expects `X-Vistokrat-Update` to be `current` for 0.1.1 or `recommended` for 0.1.0. Players may dismiss the recommendation. This metadata establishes interoperability. It cannot authenticate an APK.
+Of builds with a suffix, only `0.1.1+2` maps to `0.1.1` on the wire. Diagnostics retain the full number. Unknown suffixes prevent the request.
+
+Every request, including resume, sends `X-Vistokrat-App` (0.1.15), `X-Vistokrat-Engine` (0.1.1 or 0.1.0), `X-Vistokrat-Protocol` (2) and `X-Vistokrat-Rules` (1). On success the [client](lib/online_version.dart) checks the protocol, rule edition and server compatibility identifier 0.1.1. It expects `X-Vistokrat-Update` to be `current` for 0.1.1 or `recommended` for 0.1.0. Players may dismiss the recommendation. This metadata establishes interoperability. It cannot authenticate an APK.
 
 When creating a room the server pins the complete Sochi preset and its edition. Rejoining and dealing again keep the original settings. The server refuses legacy requests and incompatible versions with HTTP 426 before assigning a seat. Stopping the server ends its temporary rooms.
 

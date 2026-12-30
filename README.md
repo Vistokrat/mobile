@@ -2,13 +2,15 @@
 
 # Vistokrat for Android
 
-**English** · [Русский](README.ru.md) &nbsp; / &nbsp; `v0.1.15+31` · [Workspace](https://github.com/Vistokrat/workspace) · [Checks](.github/workflows/mobile.yml)
+**English** · [Русский](README.ru.md) &nbsp; / &nbsp; `v0.1.15+32` · [Workspace](https://github.com/Vistokrat/workspace) · [Checks](.github/workflows/mobile.yml)
 
 Learn Preferans, play against bots, keep score at a real table or host a game over Bluetooth. This Flutter client also supports **Play online** («Играть онлайн») in a dedicated build that includes the local server’s public certificate.
 
 [Install and run](HOWTOINSTALL.md) · [Interfaces and compatibility](ICD.md) · [Changelog](CHANGELOG.md)
 
 [Online profile, invitations and ratings](docs/online-play.md) · [Saved table settings](docs/configurations.md)
+
+**Android 7.0 (API 24) or later** · [Test APKs](https://github.com/Vistokrat/mobile/releases/tag/v0.1.15%2B32) for ARM64 and x86_64 include local play and Bluetooth. For Play online, build a separate client using your own test server’s certificate.
 
 <p align="center">
   <img src="docs/menu.png" width="30%" alt="Game modes">
@@ -37,7 +39,7 @@ flutter test --no-pub test/startup_test.dart test/platform_audio_test.dart test/
 
 The separate Rust repository `engine` owns the rules and saved games. The `server` repository manages rooms. Add each feature to the module that owns it and keep tests nearby. Isolate new Android dependencies in adapters. If the protocol changes, update the ICD and test both sides, including rejection of an incompatible older version.
 
-[pubspec.yaml](pubspec.yaml) sets the client version. [engine.rev](engine.rev) pins the engine version used for builds. A client tag looks like `v0.1.15+31`. Layout changes do not require a new server version.
+[pubspec.yaml](pubspec.yaml) sets the client version. [engine.rev](engine.rev) pins the engine version used for builds. A client tag looks like `v0.1.15+32`. Layout changes do not require a new server version.
 
 ## Assets and references
 

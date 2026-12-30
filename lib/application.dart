@@ -445,11 +445,11 @@ class _LobbyState extends State<Lobby> with WidgetsBindingObserver {
             label:games.first['manual']?msgText('application_018'):msgText('application_019'),
             subtitle:_resumeLabel(games.first),
             onTap:()=>open(id:games.first['id'])),
-          const SizedBox(height:12),
+          SizedBox(height:MediaQuery.sizeOf(context).height<660?4:10),
           TextButton.icon(key:const Key('new-game'),icon:const Icon(Icons.add_circle_outline),
             label:Text(msgText('application_021'),style:TextStyle(fontSize:17,fontWeight:FontWeight.w700)),onPressed:()=>open()),
         ]else GoldAction(buttonKey:const Key('new-game'),label:msgText('application_021'),onTap:()=>open()),
-        const SizedBox(height:16),
+        SizedBox(height:MediaQuery.sizeOf(context).height<660?8:14),
         LobbyModes(nearby:()=>open(nearby:true),manual:()=>open(manual:true),
           online:onlineEnabled ? _openOnline : null, resumeOnline:_online?.connected ?? false),
       ]
@@ -480,8 +480,18 @@ class _LobbyState extends State<Lobby> with WidgetsBindingObserver {
           _=>LobbyTable(actions:actions,diagnosticsButton:_developerTools && engine!=null?
             IconButton(icon:const Icon(Icons.monitor_heart_outlined),tooltip:msgText('application_025'),
               onPressed:()=>diagnostics(context,engine!,null)):failure!=null?null:
-              IconButton(key:const Key('player-hub'),tooltip:msgText('application_023'),
-                icon:const Icon(Icons.account_circle_outlined,color:brass),onPressed:hub)),
+              LayoutBuilder(builder:(context,_) {
+                final screen=MediaQuery.sizeOf(context);
+                if(screen.width<360 || screen.height<740 || MediaQuery.textScalerOf(context).scale(16)>20) {
+                  return IconButton(key:const Key('player-hub'),tooltip:msgText('application_023'),
+                    icon:const Icon(Icons.account_circle_outlined,color:brass),onPressed:hub);
+                }
+                return TextButton.icon(key:const Key('player-hub'),onPressed:hub,
+                  style:TextButton.styleFrom(foregroundColor:brass,minimumSize:const Size(48,48),
+                    padding:const EdgeInsets.symmetric(horizontal:16)),
+                  icon:const Icon(Icons.account_circle_outlined,size:22),
+                  label:Text(msgText('player_hub_010'),style:const TextStyle(fontSize:14,fontWeight:FontWeight.w700)));
+              })),
         },
       )]));
   }

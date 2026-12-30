@@ -72,28 +72,30 @@ class _GameScoreState extends State<_GameScore> {
     final data = widget.data;
     final deal = data['deal'] as int? ?? 1;
     final between = data['game'] == null && deal > 1;
+    final short = MediaQuery.sizeOf(context).height < 640;
     final compact = MediaQuery.sizeOf(context).height < 420 ||
         MediaQuery.textScalerOf(context).scale(16) > 30;
     final heading = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 10, children: [
-          Text(msgText('scores_001'), style: TextStyle(fontSize: 22,
+          Text(msgText('scores_001'), style: TextStyle(fontSize: short ? 19 : 22,
             fontWeight: FontWeight.w800, color: Color(0xfffaf5e8))),
           Text(msgText('application_036', [between ? deal - 1 : deal]), style: muted.copyWith(fontSize: 13)),
         ]),
-      const SizedBox(height: 14),
+      SizedBox(height: short ? 8 : 14),
       DecoratedBox(
         decoration: claySurface(radius: 30, inset: true),
         child: Padding(padding: const EdgeInsets.all(4), child: Row(children: [
           _tab(msgText('scores_002'), true), _tab(msgText('config_library_036'), false),
         ])),
       ),
-      const SizedBox(height: 12),
+      SizedBox(height: short ? 6 : 12),
     ]);
 
     return SafeArea(top: false, child: Container(
       margin: const EdgeInsets.fromLTRB(10, 8, 10, 6),
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 16),
+      padding: short ? const EdgeInsets.fromLTRB(14, 8, 14, 10)
+          : const EdgeInsets.fromLTRB(18, 10, 18, 16),
       decoration: claySurface(radius: 30).copyWith(
         gradient: const LinearGradient(
           begin: Alignment.topLeft, end: Alignment.bottomRight,
@@ -108,7 +110,7 @@ class _GameScoreState extends State<_GameScore> {
               BoxShadow(color: Color(0x55ccffe5), offset: Offset(0, -1)),
               BoxShadow(color: Color(0x90051e18), offset: Offset(0, 1), blurRadius: 2),
             ]))),
-          const SizedBox(height: 14),
+          SizedBox(height: short ? 8 : 14),
           if (!compact) heading,
           Flexible(child: SingleChildScrollView(
             key: ValueKey(_simple),
@@ -123,7 +125,7 @@ class _GameScoreState extends State<_GameScore> {
               ),
             ]),
           )),
-          const SizedBox(height: 14),
+          SizedBox(height: short ? 8 : 14),
           DecoratedBox(decoration: claySurface(radius: 32, gold: true), child: TextButton(
             style: TextButton.styleFrom(foregroundColor: green, minimumSize: const Size(0, 50),
               shape: const StadiumBorder(),
@@ -499,16 +501,19 @@ class _ResultLine extends StatelessWidget{
           semanticsLabel:msgText('game_config_025', [name]),backgroundColor:Colors.transparent,
           borderRadius:BorderRadius.circular(3))));
     if(summary){
+      final short=MediaQuery.sizeOf(context).height<640;
       final label=Text(mine && name!=msgText('first_lesson_128') ? msgText('scores_045', [name]):name,
-        style:const TextStyle(color:Color(0xfffaf5e8),fontSize:16,fontWeight:FontWeight.w700));
+        style:TextStyle(color:mine?brass:ivory,fontSize:short?15:16,fontWeight:FontWeight.w700));
       final result=Text(_balance(value),key:mine?const Key('viewer-balance'):null,
         semanticsLabel:msgText('scores_046', [_balance(value)]),
-        style:TextStyle(color:tint,fontSize:21,fontWeight:FontWeight.w800));
-      return Padding(padding:const EdgeInsets.symmetric(vertical:10),
+        style:TextStyle(color:tint,fontSize:short?18:21,fontWeight:FontWeight.w800,
+          fontFeatures:const [FontFeature.tabularFigures()]));
+      return Padding(padding:EdgeInsets.symmetric(vertical:short?5:10),
         child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          if(_stackScores(context)) ...[label,result] else
-            Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,
-              spacing:12,children:[label,result]),
+          // Short names and scores share the line even at large text sizes.
+          // Long names or large balances wrap without cutting off digits.
+          Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,
+            spacing:10,children:[label,result]),
           Text(target==null?msgText('scores_047', [pool]):msgText('scores_048', [pool, target]),style:muted.copyWith(fontSize:13)),
           if(target!=null) ?progress,
         ]));

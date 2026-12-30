@@ -59,6 +59,122 @@ Matcher _error(String code) =>
     throwsA(isA<OnlineError>().having((e) => e.code, 'code', code));
 
 void main() {
+  test('An acknowledged move fences late polls and repeated submissions', () async {
+    var sent = 0;
+    var revision = 2;
+    final api = OnlineApi(transport: _Transport((route, body) {
+      if (route == 'create') return _seat(0);
+      if (route == 'view') {
+        return {
+          'ok':true, 'rev':revision, 'state':_snapshot(), 'players':[null, null, null],
+          'levels':<int>[], 'control':{'generation':0, 'pausedMs':0, 'used':false, 'vote':null},
+        };
+      }
+      expect(route, 'act');
+      sent++;
+      return {'ok':true, 'rev':3};
+    }));
+    addTearDown(api.close);
+    await api.create(3, 10);
+    await api.view();
+    final first = api.act(2, 'card:9');
+    await expectLater(api.act(2, 'card:9'), _error('stale_revision'));
+    await first;
+    await expectLater(api.act(2, 'card:9'), _error('stale_revision'));
+    expect(sent, 1);
+    await expectLater(api.view(), _error('stale_revision'));
+    revision = 3;
+    expect((await api.view())['rev'], 3);
+    await api.forget();
+    await api.create(3, 10);
+    revision = 1;
+    expect((await api.view())['rev'], 1);
+  });
+
+  for (final operation in ['end', 'vote', 'next']) {
+    test('A completed $operation cannot bring an older hand back', () async {
+      var writes = 0;
+      num accepted = 3.0;
+      final api = OnlineApi(transport: _Transport((route, body) {
+        if (route == 'create') return _seat(0);
+        if (route == 'view') {
+          return {
+            'ok':true, 'rev':2, 'state':_snapshot(), 'players':[null, null, null],
+            'levels':<int>[], 'control':{'generation':0, 'pausedMs':0, 'used':false, 'vote':null},
+          };
+        }
+        expect(route, operation == 'end' ? 'propose' : operation);
+        writes++;
+        return {'ok':true, 'rev':accepted};
+      }));
+      addTearDown(api.close);
+      await api.create(3, 10);
+      await api.view();
+      Future<void> send() => switch (operation) {
+        'end' => api.propose(2, 0, 'end'),
+        'vote' => api.vote(2, 'ballot1', true),
+        _ => api.next(2),
+      };
+      await expectLater(send(), _error('invalid_response'));
+      expect((await api.view())['rev'], 2);
+      accepted = 3;
+      await send();
+      await expectLater(api.view(), _error('stale_revision'));
+      await expectLater(send(), _error('stale_revision'));
+      expect(writes, 2);
+    });
+  }
+
+  test('A waiting fourth seat cannot be dealt a private bidding hand', () {
+    final state = _snapshot();
+    final game = state['game'] as _Data;
+    final waiting = <String,dynamic>{
+      ...state, 'seat':3, 'viewer':3, 'dealer':3, 'humans':4,
+      'names':['Лев','Анна','Игорь','Ася'], 'active':[0,1,2],
+      'balances':[0,0,0,0], 'total':[0,0,0,0],
+      'ledger':{
+        'pool':[0,0,0,0], 'mountain':[0,0,0,0],
+        'whists':List.generate(4, (_) => [0,0,0,0]),
+      },
+      'game':{...game, 'phase':'bid', 'contract':'', 'tricks':[0,0,0,0],
+        'actions':[], 'hand':<int>[]},
+    };
+    validateSeatView(waiting, 3, 4, 10);
+    waiting['game']['hand'] = <int>[19];
+    expect(() => validateSeatView(waiting, 3, 4, 10), _error('invalid_response'));
+  });
+
+  test('Only visible legal cards and open defenders reach the table', () {
+    final state = _snapshot();
+    final game = state['game'] as _Data;
+    void check(_Data patch, {bool valid = false}) {
+      void validate() => validateSeatView({...state,'game':{...game,...patch}}, 0, 3, 10);
+      expect(validate, valid ? returnsNormally : _error('invalid_response'));
+    }
+    final defense = [{'seat':1,'cards':[19,20]}];
+    check({'declarer':2,'open':defense}, valid:true);
+    check({'declarer':2,'open':defense,'phase':'bid','actions':[]});
+    check({'declarer':1,'open':defense});
+    check({'declarer':2,'open':[...defense,...defense]});
+    check({'contract':'Распасы','declarer':null,'open':defense});
+    check({'phase':'claim','actions':[]});
+    check({'phase':'vote','actions':[]});
+    for (final key in ['table', 'last']) {
+      check({'contract':'Распасы',key:[{'card':15,'seat':3}]}, valid:true);
+      check({'contract':'Распасы',key:[{'card':15,'seat':3.0}]});
+    }
+    check({'phase':'bid','kitty':[20,21],'actions':[]});
+    check({'actions':[{'id':'card:23','card':23,'label':'23'}]});
+    check({'actions':[...game['actions'], ...game['actions']]});
+    check({'table':[{'card':15,'seat':2},{'card':15,'seat':1}]});
+    check({'phase':'bid','hand':[9],'actions':[]});
+    check({'phase':'bid','actions':[]}, valid:true);
+    expect(() => validateSeatView({...state,'solo_hand':[20]}, 0, 3, 10),
+        _error('invalid_response'));
+    expect(() => validateSeatView({...state,'viewer':0.0}, 0, 3, 10),
+        _error('invalid_response'));
+  });
+
   testWidgets('Build timeout releases admission without sending or reserving a seat', (t) async {
     final store = _Store();
     var attempts = 0, clients = 0;

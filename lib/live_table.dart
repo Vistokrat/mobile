@@ -421,6 +421,13 @@ class _LiveTableState extends State<LiveTable> with WidgetsBindingObserver {
   }
 
   @override
+  void didChangeMetrics() {
+    // Both endpoints are in screen coordinates. A resize invalidates the
+    // drop zone even if Android continues delivering the original touch.
+    if (mounted && _pull != null) setState(_clearPull);
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
     if(state!=AppLifecycleState.resumed){
@@ -440,7 +447,8 @@ class _LiveTableState extends State<LiveTable> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _showSheet(String title, List<Widget> children, {bool auction = false}) async {
+  Future<void> _showSheet(String title, List<Widget> children, {List<_Json>? bids}) async {
+    final auction = bids != null;
     if(!_foreground || _multi || _pull!=null || _sheetOwner!=null || _asking || widget.paused)return;
     final revision = _dialogRevision;
     final owner = Object();
@@ -462,25 +470,32 @@ class _LiveTableState extends State<LiveTable> with WidgetsBindingObserver {
         }
         // A popped route can rebuild during its exit animation.
         if (_sheetOwner == owner) _sheet = context;
+        final header = <Widget>[
+          if (auction)
+            Padding(padding:const EdgeInsets.symmetric(horizontal:6),
+              child:Wrap(alignment:WrapAlignment.spaceBetween,spacing:10,
+                crossAxisAlignment:WrapCrossAlignment.center,children:[
+                  Text(title,style:_heading.copyWith(fontSize:23)),
+                  Text(msgText('first_lesson_074'),style:_gold),
+                ]))
+          else Text(title, style: _heading),
+          if(widget.clock case final clock? when clock.enabled)
+            ClockFace(clock:clock,name:turn.name(turn.actor)),
+          SizedBox(height: auction ? 8 : 14),
+          ...children,
+        ];
         final content = SafeArea(child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .72),
-          child: ListView(
-            padding: auction ? const EdgeInsets.fromLTRB(12, 0, 12, 14)
-                : const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            shrinkWrap: true,
-            children: [
-              if (auction) ...[
-                Text(msgText('first_lesson_074'), textAlign: TextAlign.center, style: TextStyle(
-                  color: Color(0xffbad9ce), fontWeight: FontWeight.w600)),
-                Text(title, textAlign: TextAlign.center, style: const TextStyle(
-                  fontSize: 24, fontWeight: FontWeight.w800, color: ivory)),
-              ] else Text(title, style: _heading),
-              if(widget.clock case final clock? when clock.enabled)
-                ClockFace(clock:clock,name:turn.name(turn.actor)),
-              SizedBox(height: auction ? 8 : 14),
-              ...children,
-            ],
-          ),
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * (auction ? .86 : .72)),
+          child: bids == null
+              ? ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                  shrinkWrap: true,
+                  children: header,
+                )
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
+                  child: _bidPanel(bids, header),
+                ),
         ));
         if (!auction) return content;
         // Match the material behind the drag handle at the upper edge.
@@ -774,7 +789,7 @@ class _LiveTableState extends State<LiveTable> with WidgetsBindingObserver {
     );
   }
 
-  List<Widget> _bidPanel(List<_Json> options) {
+  Widget _bidPanel(List<_Json> options, List<Widget> header) {
     final cells = <(String, String), _Json>{};
     final extras = <_Json>[];
     _Json? pass;
@@ -792,10 +807,7 @@ class _LiveTableState extends State<LiveTable> with WidgetsBindingObserver {
         extras.add(action);
       }
     }
-    return [
-      if (cells.isNotEmpty)
-        _BidPicker(cells: cells, pass: pass, order: turn.phase == 'order',
-          onSubmit: _pickAction),
+    final special = <Widget>[
       if (extras.isNotEmpty || cells.isEmpty)
         Padding(padding: const EdgeInsets.only(top: 10),
           child: Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
@@ -803,6 +815,14 @@ class _LiveTableState extends State<LiveTable> with WidgetsBindingObserver {
             for (final action in extras) _command(action, sheet: true),
           ])),
     ];
+    if (cells.isEmpty) {
+      return ListView(shrinkWrap: true, children: [...header, ...special]);
+    }
+    return _BidPicker(
+      header: header, special: special,
+      cells: cells, pass: pass, order: turn.phase == 'order',
+      onSubmit: _pickAction,
+    );
   }
 
   void _pickBot(_Turn t, List<int> targets) {
@@ -930,20 +950,19 @@ class _LiveTableState extends State<LiveTable> with WidgetsBindingObserver {
                     : msgText('live_table_054'),
                     style:_light),
                   if (t.contract.isNotEmpty)
-                    Text([if(t.game['declarer'] != null) t.name(t.game['declarer']), gameTerm(t.contract)].join(' · '),style:_gold, textAlign: TextAlign.center),
+                    _AuctionLead(t, inline:true),
                   if (t.hand.isNotEmpty)
                     Padding(padding:const EdgeInsets.symmetric(vertical:12),
                       child:Row(children:[for(final id in t.preferences.arrange(t.hand))
                         Expanded(child:Padding(padding:const EdgeInsets.symmetric(horizontal:1),
                           child:Semantics(label:_label(id),
                             child:FittedBox(child:CardModel(_card(id),width:54))))) ])),
-                  ..._bidPanel(other),
                 ] else
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     for (final a in other)
                       if (playable.isNotEmpty || a != shortcut) _command(a, sheet: true),
                   ]),
-              ], auction: auction),
+              ], bids: auction ? other : null),
               icon: const Icon(Icons.expand_less),
               label: Text(switch (t.phase) {
                 'bid' => msgText('live_table_055'),
@@ -1060,18 +1079,9 @@ class _LiveTableState extends State<LiveTable> with WidgetsBindingObserver {
           Padding(
             padding: const EdgeInsets.only(left: 14, right: 4),
             child: Row(children: [
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                LayoutBuilder(builder:(context,space){
-                  final phase=t.phase=='play'?msgText('guide_081',[1+t.tricks.fold<int>(0,(a,b)=>a+b)]):t.title;
-                  final short=space.maxWidth<MediaQuery.textScalerOf(context).scale(13)*9;
-                  return Text(short?phase:'${t.profile}  ·  $phase',
-                    style:_gold,overflow:TextOverflow.ellipsis);
-                }),
-                Text(msgText('live_table_061', [t.name(t.dealer)]),
-                  style: _light, overflow: TextOverflow.ellipsis),
-              ])),
-              if(t.ordered) Flexible(child:FittedBox(fit:BoxFit.scaleDown,
-                child:_ContractBadge(t))),
+              Expanded(child:_TurnStatus(t, ready:ready)),
+              if(t.ordered) Expanded(child:Align(alignment:Alignment.centerRight,
+                child:FittedBox(fit:BoxFit.scaleDown,child:_ContractBadge(t)))),
               if (t.rows('last').isNotEmpty)
                 IconButton(key: const Key('live-last'), tooltip: msgText('live_table_035'),
                   onPressed: () => _last(t), icon: const Icon(Icons.history)),
@@ -1085,8 +1095,11 @@ class _LiveTableState extends State<LiveTable> with WidgetsBindingObserver {
             ClockFace(clock:clock,name:t.me==t.actor?msgText('first_lesson_074'):t.name(t.actor)),
           Expanded(child: LayoutBuilder(builder: (context, box) {
             final tight = box.maxHeight < 560;
-            final pinHand = box.maxHeight >= 330 && MediaQuery.textScalerOf(context).scale(14) <= 28;
+            final pinHand = box.maxHeight >= 310 && MediaQuery.textScalerOf(context).scale(14) <= 28;
             final compact = tight || MediaQuery.textScalerOf(context).scale(14) > 17;
+            // A scrollable scoreboard must never sit between the player and
+            // the current trick on a small phone. The header opens all seats.
+            final focus = box.maxHeight < 445;
             final seat = t.bottom;
             final others = t.seats.where((s) => s != seat);
             final suits = playable.keys.map((id) => _card(id).suit).toSet();
@@ -1116,13 +1129,14 @@ class _LiveTableState extends State<LiveTable> with WidgetsBindingObserver {
               : t.phase == 'claim' ? msgText('live_table_084')
               : t.phase == 'vote' ? msgText('live_table_085')
               : msgText('live_table_086', [t.name(t.actor)]);
-            final table = <Widget>[
-                  Row(children: [
+            final opponents = Row(children: [
                     for (final s in others) Expanded(child: _Seat(turn: t, seat: s, compact: compact,
                       onOpen: () => _showSheet(t.name(s), [
                         _Cards(ids: t.publicHand(s), preferences:t.preferences),
                       ]))),
-                  ]),
+                  ]);
+            final table = <Widget>[
+                  if(!focus) opponents,
                   SizedBox(key:_centerKey,width:double.infinity,
                     child:_CenterCards(turn: t, compact: compact, collecting:_collecting,
                     landing:_landing,take:take,pull:_pull,begin:ready?_beginPull:null,release:_release,
@@ -1132,10 +1146,11 @@ class _LiveTableState extends State<LiveTable> with WidgetsBindingObserver {
                       }
                     })),
                   Column(children: [
+                    if(t.phase!='bid' && !(focus && t.hasGoal))
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       child: _GoalLine(t.phase=='play'?t.goal:!t.human?t.name(t.actor):
-                        t.phase=='bid'?msgText('live_table_087'):t.phase=='kitty'?msgText('live_table_088'):t.title,tight:tight),
+                        t.phase=='kitty'?msgText('live_table_088'):t.title,tight:tight),
                     ),
                     if(t.hasGoal && !compact) _TrickProgress(t),
                     if(detailed)
@@ -1145,10 +1160,14 @@ class _LiveTableState extends State<LiveTable> with WidgetsBindingObserver {
                         onPressed:()=>setState(()=>_helpRevision=revision),
                         icon:const Icon(Icons.lightbulb_outline_rounded,size:17),
                         label:Text(msgText('live_table_089')),style:TextButton.styleFrom(foregroundColor:brass))
-                    else Padding(padding:const EdgeInsets.fromLTRB(14,3,14,4),
+                    else Padding(padding:EdgeInsets.symmetric(horizontal:focus?6:14,vertical:3),
                     child:Semantics(liveRegion: _illegal, child: Text(hint, textAlign: TextAlign.center,
                       style: _illegal ? _gold.copyWith(color: const Color(0xffffc9bf)) : _light))),
                   ]),
+                  // Bidding already shows the leader. On short screens the
+                  // full seat row would be cut off by the fixed hand.
+                  if (focus && (t.rows('open').isNotEmpty || t.state['_stir'] != null ||
+                      (!t.human && t.phase != 'bid'))) opponents,
                   if (t.phase == 'vote' || t.phase == 'claim')
                     _ClaimSummary(t),
                   if (t.phase == 'claim' && t.human)
@@ -1168,7 +1187,7 @@ class _LiveTableState extends State<LiveTable> with WidgetsBindingObserver {
                       discards: _discards,
                       preferences:t.preferences,
                       reveal: _reveal && t.phase == 'bid' && t.rows('bids').isEmpty,
-                      playable: playable.keys.toSet(), compact: compact, guide:highlight,
+                      playable: playable.keys.toSet(), compact: compact, dense:focus, guide:highlight,
                       actions:playable,begin:_beginPull,release:_release,pull:_pull,
                       choose: !ready || playable.isEmpty ? null : (id,legal)=>_choose(id,legal,selected))))
                   else if(take!=null)
@@ -1176,12 +1195,12 @@ class _LiveTableState extends State<LiveTable> with WidgetsBindingObserver {
                       child:Center(child:Text(msgText('live_table_090'),style:_gold))),
                   if (t.human || t.soloBot || t.viewer!=null)
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                      child: _BankLine(t),
+                      padding: EdgeInsets.symmetric(horizontal: focus?6:14, vertical: focus?2:4),
+                      child: _BankLine(t, dense:focus || MediaQuery.textScalerOf(context).scale(14)>17),
                     ),
             ];
             Widget playArea(double height) => SingleChildScrollView(
-              key: ValueKey((t.deal, seat)),
+              key: ValueKey((t.deal, seat, t.phase, t.rows('table').lastOrNull?['card'])),
               child: ConstrainedBox(
                 constraints: BoxConstraints(minHeight: height),
                 child: Column(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
@@ -1216,21 +1235,65 @@ class _LiveTableState extends State<LiveTable> with WidgetsBindingObserver {
       t.humans==1 && t.human && t.state['reserves']==null;
 }
 
-class _BankLine extends StatelessWidget {
-  const _BankLine(this.turn);
+class _TurnStatus extends StatelessWidget {
+  const _TurnStatus(this.turn, {required this.ready});
   final _Turn turn;
+  final bool ready;
+
+  @override
+  Widget build(BuildContext context) {
+    final play=turn.phase=='play';
+    final phase=play ? msgText('guide_081',[1+turn.tricks.fold<int>(0,(a,b)=>a+b)]) : turn.title;
+    final myTurn=turn.human && ready && turn.rows('actions').isNotEmpty;
+    final primary=myTurn
+        ? msgText(turn.phase=='bid' ? 'live_table_087' : 'first_lesson_074')
+        : turn.human ? phase : msgText('live_table_086',[turn.name(turn.actor)]);
+    final dealer=msgText('live_table_061',[turn.name(turn.dealer)]);
+    return Tooltip(message:'${turn.profile} · $phase\n$dealer',
+      child:LayoutBuilder(builder:(context,box){
+        final short=box.maxWidth<MediaQuery.textScalerOf(context).scale(13)*10;
+        final detail=play ? phase : myTurn ? '${turn.profile} · $phase' : dealer;
+        return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Row(children:[
+            if(myTurn && !short) ...[
+              const DecoratedBox(decoration:BoxDecoration(shape:BoxShape.circle,color:brass),
+                child:SizedBox.square(dimension:7)),
+              const SizedBox(width:6),
+            ],
+            Flexible(child:Text(primary,key:const Key('turn-status'),maxLines:1,
+              overflow:TextOverflow.ellipsis,style:_gold.copyWith(fontSize:14))),
+          ]),
+          if(!short && primary!=detail)
+            Text(detail,style:_light,maxLines:1,overflow:TextOverflow.ellipsis),
+        ]);
+      }));
+  }
+}
+
+class _BankLine extends StatelessWidget {
+  const _BankLine(this.turn,{required this.dense});
+  final _Turn turn;
+  final bool dense;
   @override
   Widget build(BuildContext context) {
     final scores=turn.state['balances'] as List?;
     final seat=turn.me;
     final value=scores!=null && seat<scores.length ? scores[seat] as int : null;
-    return Wrap(alignment:WrapAlignment.center,crossAxisAlignment:WrapCrossAlignment.center,
-      spacing:12,runSpacing:4,children:[
-      Text(msgText('live_table_091', [turn.name(seat), turn.tricks[seat]]),style:_gold,overflow:TextOverflow.ellipsis),
-      if(value!=null)Tooltip(message:msgText('live_table_092'),
-        child:Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:4),
-          decoration:claySurface(radius:14,inset:true),
-          child:Text(msgText('live_table_093', [value>0?"+":"", whists(value)]),style:_gold))),
+    final playing=turn.phase=='play';
+    final full=playing ? msgText('live_table_091',[turn.name(seat),turn.tricks[seat]]) : turn.name(seat);
+    final label=dense && playing && !turn.shared ? msgText('live_table_097',[turn.tricks[seat]]) : full;
+    final style=dense ? _gold.copyWith(fontSize:12) : _gold;
+    return Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+      Flexible(child:Text(label,semanticsLabel:full,style:style.copyWith(color:ivory),
+        maxLines:1,overflow:TextOverflow.ellipsis)),
+      if(value!=null) ...[
+        SizedBox(width:dense?8:14),
+        Flexible(flex:dense?2:1,child:Tooltip(message:msgText('live_table_092'),
+          child:Container(padding:EdgeInsets.symmetric(horizontal:dense?7:10,vertical:dense?2:4),
+            decoration:claySurface(radius:14,inset:true),
+            child:FittedBox(fit:BoxFit.scaleDown,
+              child:Text(msgText('live_table_093',[value>0?"+":"",whists(value)]),style:style))))),
+      ],
     ]);
   }
 }
@@ -1286,7 +1349,7 @@ class _ContractBadge extends StatelessWidget {
     final trump=turn.game['trump'];
     final suit=trump is int && trump>=0 && trump<_suits.length ? _suits[trump] : null;
     final level=turn.target;
-    final label=level==null ? gameTerm(turn.contract.split(' ').first) : suit==null?msgText('live_table_096', [level]):'$level';
+    final label=level==null ? gameTerm(turn.contract) : suit==null?msgText('live_table_096', [level]):'$level';
     return Semantics(key:const Key('live-contract'),
       label:[gameTerm(turn.contract),if(turn.hasGoal)turn.goal].join(' · '),
       excludeSemantics:true,child:Container(
@@ -1341,9 +1404,13 @@ class _Seat extends StatelessWidget {
           if (isDealer) const _DealerMark(),
           Flexible(child: Text(turn.name(seat), overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontWeight: FontWeight.w700, color: ivory))),
-          if (seat < counts.length) Padding(padding:const EdgeInsets.only(left:6),
+          if (turn.phase=='play' && seat < counts.length) Padding(padding:const EdgeInsets.only(left:6),
             child:Semantics(label:msgText('live_table_097', [counts[seat]]),excludeSemantics:true,
-            child:Text('${counts[seat]}', style: _gold))),
+            child:Row(mainAxisSize:MainAxisSize.min,children:[
+              const Icon(Icons.layers_outlined,size:14,color:brass),
+              const SizedBox(width:2),
+              Text('${counts[seat]}',style:_gold),
+            ]))),
         ]),
         if (visible.isNotEmpty)
           TextButton.icon(
@@ -1389,6 +1456,43 @@ class _DealerMark extends StatelessWidget {
   );
 }
 
+/// The bid is read from the engine. A special bid keeps its full wording.
+class _AuctionLead extends StatelessWidget {
+  const _AuctionLead(this.turn,{required this.inline});
+  final _Turn turn;
+  final bool inline;
+
+  @override
+  Widget build(BuildContext context) {
+    final lead=turn.declarer;
+    final caption=turn.phase=='order' ? msgText('contractFloor')
+        : lead==null ? msgText('auctionTop') : msgText('live_table_101',[turn.name(lead)]);
+    final symbol=_suits.where((s)=>turn.contract=='${turn.target} ${s.label}').firstOrNull;
+    final size=inline?18.0:25.0;
+    final contract=Semantics(label:gameTerm(turn.contract),excludeSemantics:true,
+      child:DecoratedBox(decoration:clayPearl(radius:12),
+        child:Padding(padding:EdgeInsets.symmetric(vertical:inline?3:6,horizontal:inline?11:16),
+          child:Row(mainAxisSize:MainAxisSize.min,children:[
+            Flexible(child:Text(symbol==null ? gameTerm(turn.contract) : '${turn.target}',
+              style:TextStyle(color:symbol?.ink??green,fontWeight:FontWeight.w900,fontSize:size))),
+            if(symbol!=null)...[
+              const SizedBox(width:4),
+              CustomPaint(size:Size.square(size),painter:_SuitIcon(symbol)),
+            ],
+          ]))));
+    return Padding(padding:EdgeInsets.symmetric(horizontal:inline?6:14,vertical:inline?3:9),
+      child:inline ? Row(children:[
+        Expanded(flex:3,child:Text(caption,style:_light)),
+        const SizedBox(width:8),
+        Flexible(flex:2,child:Align(alignment:Alignment.centerRight,child:contract)),
+      ]) : Column(mainAxisSize:MainAxisSize.min,children:[
+        Text(caption,style:_light,textAlign:TextAlign.center),
+        const SizedBox(height:8),
+        contract,
+      ]));
+  }
+}
+
 class _CenterCards extends StatelessWidget {
   const _CenterCards({required this.turn, required this.compact,
     required this.collecting,required this.onCollected,required this.landing,
@@ -1420,23 +1524,12 @@ class _CenterCards extends StatelessWidget {
     final declarer = turn.game['declarer'] as int?;
     if (table.isEmpty && kitty.isEmpty && take==null) {
       if(turn.phase=='bid'){
-        return Padding(padding:EdgeInsets.symmetric(vertical:compact?6:14,horizontal:16),
-          child:Column(mainAxisSize:MainAxisSize.min,children:[
-            if(declarer==null || turn.contract.isEmpty)
-              const CustomPaint(painter:Crest(),size:Size.square(42))
-            else ...[
-              Text(msgText('live_table_101', [turn.name(declarer)]),style:_light,
-                maxLines:1,overflow:TextOverflow.ellipsis),
-              const SizedBox(height:5),
-              Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-                const SizedBox(width:32,child:Divider(color:Color(0x66edcc87))),
-                Flexible(child:Padding(padding:const EdgeInsets.symmetric(horizontal:14),
-                  child:Text(gameTerm(turn.contract),style:_heading.copyWith(fontSize:26,color:brass),
-                    textAlign:TextAlign.center))),
-                const SizedBox(width:32,child:Divider(color:Color(0x66edcc87))),
-              ]),
-            ]
-          ]));
+        if(turn.contract.isNotEmpty) return _AuctionLead(turn,inline:compact);
+        return Column(mainAxisSize:MainAxisSize.min,children:[
+          if(!compact) const CustomPaint(painter:Crest(),size:Size.square(42)),
+          Text(msgText(turn.rows('bids').isEmpty ? 'auctionFirst' : 'auctionPassed'),
+            style:_heading,textAlign:TextAlign.center),
+        ]);
       }
       return Padding(
         padding: EdgeInsets.symmetric(vertical: compact ? 8 : 18, horizontal: 12),
@@ -1500,6 +1593,7 @@ class _Cards extends StatelessWidget {
     this.selected,
     this.discards = const [],
     this.compact = false,
+    this.dense = false,
     this.reveal = false,
     this.guide = false,
     this.choose,
@@ -1513,6 +1607,7 @@ class _Cards extends StatelessWidget {
   final List<int> discards;
   bool _raised(int id) => selected == id || discards.contains(id);
   final bool compact;
+  final bool dense;
   final bool reveal;
   final bool guide;
   final void Function(int, bool)? choose;
@@ -1528,8 +1623,8 @@ class _Cards extends StatelessWidget {
     if (columns == 0) return const SizedBox.shrink();
     // At 320 logical pixels, the six 48 px targets still fit. Suit gaps
     // consume up to 18 px of the side margins, never a card's touch area.
-    final cardWidth = math.min(compact ? 54.0 : 67.0, (box.maxWidth - 32) / columns);
-    final rowHeight = cardWidth * 1.46 + 18;
+    final cardWidth = math.min(dense ? 48.0 : compact ? 54.0 : 67.0, (box.maxWidth - 32) / columns);
+    final rowHeight = cardWidth * 1.46 + (dense ? 13 : 18);
     return Column(children: [
       for (int start = 0; start < ids.length; start += columns)
         SizedBox(height: rowHeight,
@@ -1593,7 +1688,16 @@ class _Cards extends StatelessWidget {
 
   Widget _face(int id, double width, bool reduced) {
     final card = CardModel(_card(id), width: width, tilt: _raised(id) ? 0 : -.12);
-    if (!_raised(id)) return card;
+    if (!_raised(id)) {
+      if (choose == null || !playable.contains(id) || playable.length == ids.length || guide) return card;
+      return Stack(clipBehavior:Clip.none,children:[
+        card,
+        Positioned(left:width*.25,right:width*.25,bottom:-3,
+          child:DecoratedBox(key:Key('legal-mark-$id'),decoration:BoxDecoration(
+            color:brass,borderRadius:BorderRadius.circular(2)),
+            child:const SizedBox(height:3))),
+      ]);
+    }
     return Stack(children: [
       card,
       if (!reduced) const Positioned.fill(child: TableLight.glint()),

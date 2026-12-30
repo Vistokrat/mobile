@@ -12,6 +12,7 @@ import 'package:preferans/pool_board.dart';
 import 'table_test.dart' show capture,shot;
 import 'journey_probe.dart';
 import 'package:flutter/services.dart';
+import 'support/host_engine.dart';
 
 void main(){
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -67,7 +68,7 @@ void main(){
     addTearDown(t.view.reset);
     final folder=Directory('build/test_native/${uniqueId()}')..createSync(recursive:true);
     final engine=(await t.runAsync(()=>Engine.start(testFolder:folder,
-      library:File('../engine/target/debug/preferans_engine.dll').absolute.path)))!;
+      library:hostEnginePath)))!;
     addTearDown(()async{
       await engine.log.flush();
       RustLib.dispose();
@@ -253,5 +254,5 @@ void main(){
     expect(find.textContaining('Здесь появятся'),findsOneWidget);
     expect(t.takeException(),isNull);
     await t.pumpWidget(const SizedBox.shrink());
-  },skip:!Platform.isWindows);
+  },skip: !runHostEngineTests);
 }

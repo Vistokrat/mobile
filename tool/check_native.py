@@ -2,12 +2,13 @@
 import argparse
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
 from zipfile import ZipFile
 
-from build_local import ENGINE, LOCAL_ABIS, MOBILE, SIGNING, check_engine
+from build_local import ENGINE, LOCAL_ABIS, MOBILE, SIGNING, check_android_floor, check_engine
 
 LIB = "libpreferans_engine.so"
 TARGETS = {"android-arm": "armeabi-v7a", "android-arm64": "arm64-v8a", "android-x64": "x86_64"}
@@ -66,6 +67,7 @@ def check_split(path, abi):
         targets = {p.split("/")[1] for p in names if p.startswith("lib/") and p.endswith(".so")}
         if targets != {abi} or "assets/flutter_assets/kernel_blob.bin" in names or apk.testzip():
             raise SystemExit(f"Expected an intact split AOT APK for {abi}")
+        check_android_floor(path)
         for lib in ("libflutter.so", "libapp.so", LIB):
             entry = f"lib/{abi}/{lib}"
             if names.count(entry) != 1:

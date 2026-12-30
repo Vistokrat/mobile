@@ -44,6 +44,25 @@ void main(){
     });
   }
 
+  testWidgets('resizing during a drag discards the obsolete drop target', (t) async {
+    t.view.devicePixelRatio=1;
+    t.view.physicalSize=const Size(390,844);
+    addTearDown(t.view.reset);
+    final sent=<Data>[];
+    await t.pumpWidget(screen(state(),sent));
+    final finger=await start(t,card(9));
+    await finger.moveTo(t.getCenter(target));
+    await t.pump();
+    expect(find.text('Отпустите'),findsOneWidget);
+    t.view.physicalSize=const Size(640,350);
+    await t.pump();
+    await finger.up();
+    await t.pumpAndSettle();
+    expect(sent.isNotEmpty,isFalse);
+    expect(floating,findsNothing);
+    expect(t.takeException(),isNull);
+  });
+
   testWidgets('a second finger cannot open the participants sheet',(t)async{
     final sent=<Data>[];
     await t.pumpWidget(screen(state(),sent));

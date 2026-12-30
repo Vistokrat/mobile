@@ -11,6 +11,7 @@ import 'package:preferans/live_table.dart';
 import 'package:preferans/scores.dart' show Sheet, whists;
 import 'live_table_test.dart' show state;
 import 'nearby_fixture.dart';
+import 'support/host_engine.dart';
 
 // Model boundary: real Nearby state machine and channel codec. The command
 // recorder deliberately leaves the same action legal for a second revision.
@@ -290,7 +291,7 @@ void main() {
     setUpAll(() async {
       folder = Directory('build/test_native/${uniqueId()}')..createSync(recursive: true);
       engine = await Engine.start(testFolder: folder,
-        library: File('../engine/target/debug/preferans_engine.dll').absolute.path);
+        library: hostEnginePath);
     });
     tearDownAll(() async {
       await engine.log.flush();
@@ -570,7 +571,7 @@ void main() {
         expect((await engine.call({'op': 'replay', 'game': game}))['verified'], reply['rev']);
       });
     }
-  }, skip: !Platform.isWindows ? 'Requires the Windows Rust library' : false);
+  }, skip: !runHostEngineTests);
 
   for (int n = 2; n <= 6; n++) {
     testWidgets('TLC host $n seats refuses outsider, paused and replayed actions', (t) async {

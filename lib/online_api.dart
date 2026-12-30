@@ -282,22 +282,39 @@ class OnlineApi {
 
   Future<void> act(int rev, String id) => _move('act', rev, {'id': id});
   Future<void> next(int rev) => _move('next', rev, {});
+
+  // An acknowledgement may beat the next view or trail a newer poll.
+  // Only fully validated replies can advance the room cursor.
+  void _requireCurrent(int rev) {
+    if (rev < _revision) throw const OnlineError('stale_revision');
+  }
+
   Future<void> _move(String op, int rev, _Json args) => _write(() async {
+    _requireCurrent(rev);
     final data = await _post(op, {'rev': rev, 'generation': _generation, ...args});
-    _expect(data['ok'] == true && data['rev'] == rev + 1);
+    final accepted = data['rev'];
+    _expect(data['ok'] == true && accepted is int && accepted == rev + 1);
+    if (accepted > _revision) _revision = accepted;
   });
 
   Future<void> propose(int rev, int generation, String kind, {List<int>? tricks}) => _write(() async {
+    _requireCurrent(rev);
     final data = await _post('propose', {
       'rev':rev, 'generation':generation, 'kind':kind, 'tricks': ?tricks,
     });
-    _expect(data['ok'] == true &&
-        (data['rev'] == rev || kind == 'end' && data['rev'] == rev + 1));
+    final accepted = data['rev'];
+    _expect(data['ok'] == true && accepted is int &&
+        (accepted == rev || kind == 'end' && accepted == rev + 1));
+    if (accepted > _revision) _revision = accepted;
   });
 
   Future<void> vote(int rev, String id, bool yes) => _write(() async {
+    _requireCurrent(rev);
     final data = await _post('vote', {'rev':rev, 'id':id, 'yes':yes});
-    _expect(data['ok'] == true && (data['rev'] == rev || data['rev'] == rev + 1));
+    final accepted = data['rev'];
+    _expect(data['ok'] == true && accepted is int &&
+        (accepted == rev || yes && accepted == rev + 1));
+    if (accepted > _revision) _revision = accepted;
   });
 
   Future<void> leave() => _write(() async {
@@ -406,6 +423,12 @@ void validateControl(dynamic c, Map<String, dynamic> state) {
 }
 
 void validateSeatView(Map<String, dynamic> s, int seat, int? capacity, int? target, {int bots = 0}) {
+  // Match the room binary's seat projection. Device-local session fields
+  // (including solo_hand, peek state and journals) never belong in this view.
+  _expect(s.keys.every(const {
+    'seat', 'viewer', 'game', 'names', 'humans', 'mode', 'active', 'deal', 'dealer',
+    'rules', 'ledger', 'balances', 'total', 'audited', 'closed', 'final_trick',
+  }.contains));
   final count = s['humans'];
   _expect(count is int && count >= 1 && count <= 6 && _index(seat,count) && _index(bots,6));
   final n = (count as int) + bots;
@@ -413,7 +436,8 @@ void validateSeatView(Map<String, dynamic> s, int seat, int? capacity, int? targ
   final a = s['active'];
   final rules = s['rules'];
   final ledger = s['ledger'];
-  _expect(s['mode'] == 'digital' && s['viewer'] == seat && s['seat'] == seat &&
+  _expect(s['mode'] == 'digital' && s['viewer'] is int && s['viewer'] == seat &&
+      s['seat'] is int && s['seat'] == seat &&
       _index(seat, n) && _index(s['dealer'], n) && _names(s['names'], n) &&
       a is List && a.length == (n == 2 ? 2 : 3) && a.every((v) => _index(v,n)) &&
       a.toSet().length == a.length && s['deal'] is int && s['deal'] > 0 &&
@@ -441,24 +465,51 @@ void validateSeatView(Map<String, dynamic> s, int seat, int? capacity, int? targ
       _cards(g['hand'],12) && _cards(g['kitty'],2) &&
       _ints(g['tricks'], n) && (g['tricks'] as List).every((v) => _index(v, 11)) &&
       g['actions'] is List && (g['actions'] as List).length <= 64 &&
-      (g['actor'] == seat || g['actions'].isEmpty == true) && !g.containsKey('hands') &&
+      (g['actor'] == seat || g['actions'].isEmpty == true) &&
+      g.keys.every(const {
+        'phase', 'title', 'actor', 'playing', 'actions', 'hand', 'tricks', 'table',
+        'last', 'last_winner', 'open', 'kitty', 'trump', 'contract', 'declarer',
+        'bids', 'whist', 'lead', 'proposed',
+      }.contains) &&
+      (g['phase'] != 'bid' || g['kitty'].isEmpty == true) &&
       const {'bid','kitty','discard','order','ten','whist','half','dealer','style',
         'invite','share','play','claim','vote'}.contains(g['phase']));
+  // Online rooms use the standard Sochi auction. Only active seats get
+  // cards there. A controlling player may see another hand later in play.
+  final active = (a as List).contains(seat);
+  if (g['phase'] == 'bid') {
+    _expect(a.contains(g['actor']) && g['hand'].length == (active ? 10 : 0));
+  }
+  if ((!active && g['actor'] != seat) ||
+      g['phase'] == 'claim' || g['phase'] == 'vote') {
+    _expect(g['hand'].isEmpty == true);
+  }
+  final offered = <String>{};
   for (final action in g['actions']) {
-    _expect(action is _Json && action['id'] is String && action['label'] is String);
+    _expect(action is _Json && action['id'] is String && action['label'] is String &&
+        offered.add(action['id']));
     if (action.containsKey('card') || action['id'].startsWith('card:')) {
-      _expect(_index(action['card'], 32) && action['id'] == 'card:${action['card']}');
+      _expect((g['phase'] == 'play' || g['phase'] == 'discard') &&
+          _index(action['card'], 32) && action['id'] == 'card:${action['card']}' &&
+          g['hand'].contains(action['card']) == true);
     }
   }
   for (final key in ['table','last']) {
     final row = g[key];
     final indicator = n >= 3 && g['contract'] == 'Распасы';
+    final seen = <int>{};
     _expect(row is List && row.length <= (indicator ? 4 : 3) &&
         row.every((p) => p is _Json && _index(p['card'],32) &&
+            seen.add(p['card']) &&
             (_index(p['seat'],hands) ||
-             (indicator && n == 3 && identical(p, row.first) && p['seat'] == n))));
+             (indicator && n == 3 && identical(p, row.first) &&
+                 p['seat'] is int && p['seat'] == n))));
   }
   final open = g['open'];
+  final visible = <int>{};
   _expect(open is List && open.length <= 2 &&
-      open.every((p) => p is _Json && _index(p['seat'],hands) && _cards(p['cards'],10)));
+      (open.isEmpty || g['phase'] == 'play' && g['declarer'] != null && g['contract'] != 'Распасы') &&
+      open.every((p) => p is _Json && _index(p['seat'],hands) &&
+          (a.contains(p['seat']) || n == 2 && p['seat'] == 2) &&
+          p['seat'] != g['declarer'] && visible.add(p['seat']) && _cards(p['cards'],10)));
 }

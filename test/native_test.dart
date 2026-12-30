@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:preferans/engine.dart';
 import 'package:preferans/nearby.dart';
 import 'package:preferans/bridge/frb_generated.dart';
+import 'support/host_engine.dart';
 
 void main(){
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -21,7 +22,7 @@ void main(){
   test('FRB → Rust → SQLite: deal, invalid action, manual book, replay',()async{
     final folder=Directory('build/test_native/${uniqueId()}')..createSync(recursive:true);
     final engine=await Engine.start(testFolder:folder,
-      library:File('../engine/target/debug/preferans_engine.dll').absolute.path);
+      library:hostEnginePath);
     addTearDown(()async{
       await engine.log.flush();
       RustLib.dispose();
@@ -236,5 +237,5 @@ void main(){
     expect(log,isNot(contains('card:44')));
     expect(log,contains('rejected'));
     expect(jsonEncode(engine.log.events),isNot(contains('Alice')));
-  },skip:!Platform.isWindows?'Requires Windows host library':false);
+  },skip: !runHostEngineTests);
 }
