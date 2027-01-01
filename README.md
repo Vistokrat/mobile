@@ -2,11 +2,11 @@
 
 # Vistokrat for Android
 
-**English** · [Русский](README.ru.md) &nbsp; / &nbsp; `0.1.16+33` · [Workspace](https://github.com/Vistokrat/workspace) · [Checks](.github/workflows/mobile.yml)
+**English** · [Русский](README.ru.md) &nbsp; / &nbsp; `0.1.16+35` · [Workspace](https://github.com/Vistokrat/workspace) · [Checks](.github/workflows/mobile.yml)
 
 Learn Preferans, play against bots, keep score at a real table or host a game over Bluetooth. All four modes work offline. Choose your language on first launch or in your profile.
 
-**[Test APKs for Android 7.0+](https://github.com/Vistokrat/mobile/releases/tag/v0.1.16%2B33)** · Choose `arm64-v8a` or `x86_64`. [Upgrade from +32 manually](HOWTOINSTALL.md). Starting with +33, the app checks GitHub Releases for `status.json` at startup. You can also use **Profile & stats → Check for updates**. You decide whether to download the APK and confirm installation in Android.
+**[Test APKs for Android 7.0+](https://github.com/Vistokrat/mobile/releases/tag/v0.1.16%2B35)** · Choose `arm64-v8a` or `x86_64`. [Upgrade from +32 manually](HOWTOINSTALL.md). Starting with +33, the app checks GitHub Releases for `status.json` at startup. You can also use **Profile & stats → Check for updates**. You decide whether to download the APK and confirm installation in Android.
 
 The public APK has no game server configured. [Play online](docs/online-play.md), friends, messages and filling a table with bots require a separate build with your local test server’s public CA certificate and server `0.3.0`.
 
@@ -42,7 +42,7 @@ flutter test --no-pub test/startup_test.dart test/platform_audio_test.dart test/
 
 The separate Rust repository `engine` owns the rules and saved games. The `server` repository manages rooms. Add each feature to the module that owns it and keep tests nearby. Isolate new Android dependencies in adapters. If the protocol changes, update the ICD and test both sides, including rejection of an incompatible older version.
 
-[pubspec.yaml](pubspec.yaml) sets the client version. [engine.rev](engine.rev) pins the engine version used for builds. The client tag is `v0.1.16+33`. Layout changes do not require a new server version.
+[pubspec.yaml](pubspec.yaml) sets the client version. [engine.rev](engine.rev) pins the engine version used for builds. The client tag is `v0.1.16+35`. Layout changes do not require a new server version.
 
 ## Assets and references
 

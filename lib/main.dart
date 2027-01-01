@@ -2,6 +2,7 @@ import 'l10n/strings.dart';
 import 'app_updates.dart';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'deck.dart';
 import 'table_art.dart';
 import 'application.dart';
@@ -32,6 +33,8 @@ class PreferansApp extends StatelessWidget {
     debugShowCheckedModeBanner:false,
     title:appTitle,
     theme:clayTheme(),
+    builder:(_,child)=>AnnotatedRegion<SystemUiOverlayStyle>(
+      value:tableSystemBars,child:child ?? const SizedBox.shrink()),
     home:training?const TableScreen():Lobby(exercise:const TableScreen(),engine:engine,
         onlineTransport:onlineTransport,updates:updates),
   ));

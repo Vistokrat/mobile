@@ -2,9 +2,10 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
-## 0.1.16+33
+## 0.1.16+35
 
-- [Install +33 manually over +32](HOWTOINSTALL.md). Starting with +33, the public test APK checks GitHub Releases for `status.json` at startup and from **Profile & stats**. You choose whether to download an update and confirm installation in Android.
+- Fix the Android splash badge framing and status bar contrast across light/night themes and Flutter rendering.
+- [Install +35 manually over +32](HOWTOINSTALL.md). Starting with +33, the public test APK checks GitHub Releases for `status.json` at startup and from **Profile & stats** (so +33 can update to +35 in-app). You choose whether to download an update and confirm installation in Android.
 - Verify the APK’s size, SHA-256, package, signer, architecture and version before opening the installer. Cleanup covers only the updater’s own temporary APKs. Local games and Bluetooth remain available offline.
 - Select a language on first launch or in the profile. See the app version in the profile.
 
