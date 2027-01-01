@@ -2,15 +2,17 @@
 
 # Vistokrat для Android
 
-[English](README.md) · **Русский** &nbsp; / &nbsp; `v0.1.15+32` · [Весь проект](https://github.com/Vistokrat/workspace/blob/main/README.ru.md) · [Проверки](.github/workflows/mobile.yml)
+[English](README.md) · **Русский** &nbsp; / &nbsp; `0.1.16+35` · [Весь проект](https://github.com/Vistokrat/workspace/blob/main/README.ru.md) · [Проверки](.github/workflows/mobile.yml)
 
-Клиент преферанса на Flutter. На телефоне можно научиться играть, сыграть с ботами, вести счёт очной партии или открыть стол по Bluetooth. Для «Играть онлайн» нужна специальная сборка с открытым сертификатом локального сервера.
+На телефоне можно научиться играть в преферанс, сыграть с ботами, вести счёт очной партии или открыть стол по Bluetooth. Все четыре режима работают без интернета. Язык можно выбрать при первом запуске и в профиле.
+
+**[Тестовые APK для Android 7.0 и новее](https://github.com/Vistokrat/mobile/releases/tag/v0.1.16%2B35)** · Выберите `arm64-v8a` или `x86_64`. [Переход с +32 выполняется вручную](HOWTOINSTALL.ru.md). Начиная с +33 игра при запуске проверяет `status.json` на GitHub Releases. Проверку можно запустить и в меню **Профиль и статистика → Проверить обновления**. Вы сами решаете, скачивать ли APK, и подтверждаете установку в Android.
+
+В общедоступном APK игровой сервер не настроен. Для [игры онлайн](docs/online-play.ru.md), друзей, переписки и добора ботов за стол нужны локальный тестовый сервер `0.3.0` и отдельная сборка с открытым корневым сертификатом этого стенда.
 
 [Как установить и запустить](HOWTOINSTALL.ru.md) · [Интерфейсы и совместимость](ICD.ru.md) · [Изменения](CHANGELOG.ru.md)
 
 [Онлайн-профиль, приглашения и рейтинг](docs/online-play.ru.md) · [Сохранённые настройки стола](docs/configurations.ru.md)
-
-**Android 7.0 (API 24) и новее** · [Тестовые APK](https://github.com/Vistokrat/mobile/releases/tag/v0.1.15%2B32) для ARM64 и x86_64. Сборки содержат локальную игру и Bluetooth. Для «Играть онлайн» соберите отдельный тестовый клиент с сертификатом своего сервера.
 
 <p align="center">
   <img src="docs/menu.png" width="30%" alt="Выбор режима">
@@ -24,7 +26,7 @@
 
 ```sh
 flutter pub get --enforce-lockfile
-flutter test --no-pub test/startup_test.dart test/platform_audio_test.dart test/platform_nearby_test.dart test/platform_online_test.dart
+flutter test --no-pub test/startup_test.dart test/platform_audio_test.dart test/platform_nearby_test.dart test/platform_online_test.dart test/app_updates_test.dart
 ```
 
 | Задача | Где менять и чем проверить |
@@ -34,12 +36,13 @@ flutter test --no-pub test/startup_test.dart test/platform_audio_test.dart test/
 | Счёт очной партии | [ввод](lib/secretary.dart), [счёт](lib/scores.dart), [проверка ввода](test/secretary_test.dart) |
 | Платформа | [адаптеры](lib/platform), [Android](android/app/src/main), [клиент движка](lib/engine.dart) |
 | Сеть | [сеанс и проверка снимков](lib/online_api.dart), [экраны](lib/online.dart), [тест](test/online_ui_test.dart) |
+| Обновления тестовых APK | [диалоги](lib/app_updates.dart), [установка](android/app/src/main/kotlin/com/preferans/preferans/AppUpdates.kt), [тесты](test/app_updates_test.dart) |
 
 ## Границы изменений
 
 За правила и сохранения отвечает Rust из отдельного репозитория `engine`. За комнаты отвечает `server`. Сначала добавьте функцию в её предметную область рядом с тестами. Новую зависимость от Android спрячьте в адаптере. При изменении протокола обновите ICD и проверьте обе стороны, включая отказ старой версии.
 
-Версия клиента задана в [pubspec.yaml](pubspec.yaml), версия движка для сборки в [engine.rev](engine.rev). Тег клиента имеет вид `v0.1.15+32`. Изменение макета не требует следующей версии сервера.
+Версия клиента задана в [pubspec.yaml](pubspec.yaml), версия движка для сборки — в [engine.rev](engine.rev). Тег клиента — `v0.1.16+35`. Изменение макета не требует следующей версии сервера.
 
 ## Ресурсы
 

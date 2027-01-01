@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'deck.dart' show brass, green, ivory;
 
 const _surface = Color(0xff124438);
@@ -7,6 +8,13 @@ const _gold = Color(0xffffcd64);
 const _muted = Color(0xffb5d3c7);
 const _rim = Color(0x35d3f7df);
 const _shade = Color(0x66031310);
+
+const tableSystemBars = SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  statusBarIconBrightness: Brightness.light,
+  statusBarBrightness: Brightness.dark,
+  systemStatusBarContrastEnforced: false,
+);
 
 // The rim sits outside the face so a Container can change finish without
 // changing the space available for its label or moving its hit target.
@@ -119,6 +127,7 @@ ThemeData clayTheme() => ThemeData(
   ),
   appBarTheme: const AppBarTheme(
     backgroundColor: green, foregroundColor: ivory, surfaceTintColor: Colors.transparent,
+    systemOverlayStyle: tableSystemBars,
     scrolledUnderElevation: 2, shadowColor: _shade,
   ),
   dividerTheme: const DividerThemeData(color: Color(0x309bc7b9)),

@@ -291,6 +291,28 @@ void main() {
     expect(jsonDecode((await b.read())!)['key'], 'b' * 64);
   });
 
+  test('Read old owner records and never rewrite unknown storage formats', () async {
+    final store = _Store()..value = jsonEncode({'owners':{
+      'main':{'key':'first'}, 'other':{'key':'second'},
+    }});
+    final main = ScopedOnlineStore(store, 'main');
+    expect(jsonDecode((await main.read())!)['key'], 'first');
+    await main.save(jsonEncode({'key':'changed'}));
+    expect(jsonDecode(store.value!)['version'], 1);
+    expect(jsonDecode(store.value!)['owners']['other']['key'], 'second');
+    for (final version in [null, 2, '1', 1.0, true, -1]) {
+      for (final row in [{'owners':{}}, {'key':'old'}]) {
+        final before = jsonEncode({...row, 'version':version});
+        store.value = before;
+        await expectLater(main.read(), _error('storage'));
+        await expectLater(main.claimLegacy(), _error('storage'));
+        await expectLater(main.save(null), _error('storage'));
+        await expectLater(main.save('{}'), _error('storage'));
+        expect(store.value, before);
+      }
+    }
+  });
+
   test('Restart after losing the final seat response reuses the saved request', () async {
     final store = _Store();
     _Data? original;

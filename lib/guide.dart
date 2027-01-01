@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'deck.dart';
 import 'clay.dart';
 import 'clay_plate.dart';
+import 'language_menu.dart';
 import 'lesson_score.dart';
 import 'quiz_score.dart';
 import 'setup.dart' show header, muted;

@@ -1,8 +1,11 @@
 import 'l10n/strings.dart';
+import 'app_updates.dart';
 import 'package:material_ui/material_ui.dart';
 import 'clay_plate.dart';
 import 'deck.dart' show brass,ivory,choiceStyle;
 import 'engine.dart';
+import 'language_menu.dart';
+import 'platform/online_store.dart' show installedRelease;
 import 'player_stats.dart';
 import 'setup.dart' show header, muted, botLevels;
 import 'table_preferences.dart';
@@ -49,7 +52,8 @@ class PlayerBook{
 }
 
 class PlayerHub extends StatefulWidget {
- const PlayerHub({super.key,required this.initial,required this.engine,required this.save,this.onlineProfile});
+ const PlayerHub({super.key,required this.initial,required this.engine,required this.save,this.onlineProfile,this.updates});
+ final AppUpdates? updates;
  final VoidCallback? onlineProfile;
  final PlayerBook initial;
  final Engine engine;
@@ -57,18 +61,25 @@ class PlayerHub extends StatefulWidget {
  @override State<PlayerHub> createState()=>_PlayerHubState();
 }
 class _PlayerHubState extends State<PlayerHub>{
+ final _release = installedRelease();
  late PlayerBook book=widget.initial;
  bool saving=false;
- String? error;
+ String? error,languageError;
  Future<void> save(PlayerBook value)async{
    if(saving)return;
-   setState((){saving=true;error=null;});
+   setState((){saving=true;error=null;languageError=null;});
    try{
      await widget.save(value);
      book=value;
      if(mounted)appLanguage.value=value.language;
-   }catch(e){error=e is EngineFailure?e.message:msgText('player_hub_002');}
-   finally{if(mounted)setState(()=>saving=false);}
+   }catch(e){
+     final message=e is EngineFailure?e.message:msgText('player_hub_002');
+     if(value.language!=book.language){
+       languageError=message;
+     }else{
+       error=message;
+     }
+   }finally{if(mounted)setState(()=>saving=false);}
  }
  Future<void> add()async{
    String name='';
@@ -131,22 +142,10 @@ class _PlayerHubState extends State<PlayerHub>{
            ])),
          ]))),
        const SizedBox(height:16),
-       Wrap(alignment:WrapAlignment.spaceBetween, crossAxisAlignment:WrapCrossAlignment.center,
-         spacing:12,runSpacing:4,children:[
-           Text(msgText('lang'),style:header),
-           Wrap(spacing:6,children:[
-             for(final language in languageNames.entries)
-               ChoiceChip(
-                 key:Key('lang-${language.key}'),
-                 showCheckmark:false, label:Text(language.value),
-                 selected:book.language==language.key,
-                 labelStyle:choiceStyle(book.language==language.key),
-                 onSelected:saving?null:(on){
-                   if(on)save(book.withLanguage(language.key));
-                 },
-               ),
-           ]),
-         ]),
+       LanguageMenu(value:book.language,
+         onChanged:saving?null:(code)=>save(book.withLanguage(code))),
+       if(languageError!=null)Semantics(liveRegion:true,
+         child:Text(languageError!,style:const TextStyle(color:Colors.amber))),
        const SizedBox(height:14),
        Text(msgText('player_hub_013'),style:header),
        const SizedBox(height:6),
@@ -172,6 +171,14 @@ class _PlayerHubState extends State<PlayerHub>{
        if(book.current['last']!=null)preset(book.current['last'],false),
        if(book.current['last']!=null||book.current['favorite']!=null)
          Text(msgText('player_hub_021'),style:muted),
+       FutureBuilder<String?>(future:_release,builder:(context,state) {
+         final version=state.data;
+         if(version==null)return const SizedBox.shrink();
+         return Padding(padding:const EdgeInsets.only(top:22),
+           child:Text('Vistokrat $version',style:muted,textAlign:TextAlign.center));
+       }),
+       if (widget.updates?.supported == true)
+         UpdateButton(updates:widget.updates!),
      ])))))));
 }
 class _Tile extends StatelessWidget{

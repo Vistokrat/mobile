@@ -1,6 +1,8 @@
 import 'l10n/strings.dart';
+import 'app_updates.dart';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'deck.dart';
 import 'table_art.dart';
 import 'application.dart';
@@ -8,6 +10,7 @@ import 'brand.dart';
 import 'clay.dart';
 import 'engine.dart';
 import 'perf_probe.dart';
+import 'online_contract.dart' show OnlineTransport;
 
 void main() {
   if (measurePerformance) installProbe();
@@ -15,7 +18,9 @@ void main() {
 }
 
 class PreferansApp extends StatelessWidget {
-  const PreferansApp({super.key,this.training=false,this.engine});
+  const PreferansApp({super.key,this.training=false,this.engine,this.onlineTransport,this.updates});
+  final AppUpdates? updates;
+  final OnlineTransport Function()? onlineTransport;
   final bool training;
   final Engine? engine;
   @override
@@ -28,7 +33,10 @@ class PreferansApp extends StatelessWidget {
     debugShowCheckedModeBanner:false,
     title:appTitle,
     theme:clayTheme(),
-    home:training?const TableScreen():Lobby(exercise:const TableScreen(),engine:engine),
+    builder:(_,child)=>AnnotatedRegion<SystemUiOverlayStyle>(
+      value:tableSystemBars,child:child ?? const SizedBox.shrink()),
+    home:training?const TableScreen():Lobby(exercise:const TableScreen(),engine:engine,
+        onlineTransport:onlineTransport,updates:updates),
   ));
 }
 

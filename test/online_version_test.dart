@@ -6,6 +6,11 @@ void main() {
   const older = ClientBuild(app: '0.1.15', engine: '0.1.0', rules: 1);
   const refreshed = ClientBuild(app: '0.1.15', engine: '0.1.1+2', rules: 1);
   const headers = {
+    'X-Vistokrat-Server': ['0.3.0'],
+    'X-Vistokrat-Engine-Build': ['0.1.1+2'],
+    'X-Vistokrat-Friends': ['1'],
+    'X-Vistokrat-Chat': ['1'],
+    'X-Vistokrat-Fill': ['1'],
     'X-Vistokrat-Protocol': ['2'],
     'X-Vistokrat-Rules': ['1'],
     'X-Vistokrat-Engine': ['0.1.1'],
@@ -63,6 +68,33 @@ void main() {
     expect(() => check(older, 'X-Vistokrat-Update', ['current']), refused('server_incompatible'));
     expect(() => check(local, 'X-Vistokrat-Update', ['recommended']), refused('server_incompatible'));
     expect(() => check(local, 'X-Vistokrat-Update', ['unknown']), refused('server_incompatible'));
+  });
+
+  test('Features negotiate independently before sharing any credentials', () {
+    const app = ClientBuild(app:'0.1.16', engine:'0.1.1+2', rules:1);
+    final ordinary = app.headers();
+    expect(app.headers('status'), ordinary);
+    expect(app.headers('friends'), {...ordinary, 'X-Vistokrat-Friends':'1'});
+    expect(app.headers('pulse'), app.headers('friends'));
+    expect(app.headers('messages'), {...app.headers('friends'), 'X-Vistokrat-Chat':'1'});
+    expect(app.headers('fill'), {...ordinary, 'X-Vistokrat-Fill':'1'});
+    for (final feature in ['Friends', 'Chat', 'Fill']) {
+      final info = check(app, 'X-Vistokrat-$feature', ['2']);
+      info.requireRoute('create');
+      if (feature != 'Fill') {
+        expect(() => info.requireRoute('messages'), refused('feature_mismatch'));
+        info.requireRoute('fill');
+      } else {
+        expect(() => info.requireRoute('fill'), refused('feature_mismatch'));
+        info.requireRoute('messages');
+      }
+      if (feature == 'Friends') {
+        expect(() => info.requireRoute('pulse'), refused('feature_mismatch'));
+        expect(() => info.requireRoute('friends'), refused('feature_mismatch'));
+      }
+    }
+    expect(() => check(app, 'X-Vistokrat-Server', ['0.2.1']), refused('server_incompatible'));
+    expect(() => check(app, 'X-Vistokrat-Engine-Build', ['0.1.1+3']), refused('server_incompatible'));
   });
 
   test('invalid edition, protocol or build fails with a stable explanation', () {

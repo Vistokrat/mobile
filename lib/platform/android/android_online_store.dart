@@ -7,6 +7,15 @@ import '../../bridge/api.dart' as native;
 import '../../online_contract.dart';
 import '../../online_version.dart';
 
+/// Read the installed flavor and the common build number, before ABI offsets.
+Future<String?> readAndroidRelease() async {
+  try {
+    return await const AndroidOnlineStore()._invoke<String>('release');
+  } on OnlineError {
+    return null;
+  }
+}
+
 /// 0.1.0 can report its own version only through diagnostics. Probe an empty
 /// private temporary directory, never the player's database or its traces.
 Future<ClientBuild> readAndroidBuild() async {

@@ -12,8 +12,11 @@ typedef _Json = Map<String, dynamic>;
 
 class OnlineApi {
   OnlineApi({this._store, OnlineTransport? transport, Future<ClientBuild> Function()? readBuild})
-      : _transport = transport ?? LocalTlsTransport(readBuild: readBuild);
+      : _transport = transport ?? LocalTlsTransport(readBuild: readBuild),
+        _social = transport ?? LocalTlsTransport(readBuild: readBuild);
   final OnlineTransport _transport;
+  // A chat timeout may reset its own socket pool, never an in-flight turn.
+  final OnlineTransport _social;
   RoomCompatibility? get compatibility =>
       _transport is LocalTlsTransport ? _transport.compatibility : null;
   final OnlineStore? _store;
@@ -33,6 +36,12 @@ class OnlineApi {
   bool get hasPendingAdmission => _pending != null;
 
   bool get connected => _bearer != null;
+  // Reachability is independent of admission. Never persist an identity or
+  // a room request just to find out if a server is running.
+  Future<void> checkService() async {
+    final reply = await _post('status', {}, auth: false);
+    _expect(reply['ok'] == true);
+  }
   int get seat => _seat;
   String get code => _room;
 
@@ -84,7 +93,9 @@ class OnlineApi {
     final session = auth ? _bearer : null;
     if (_closed || (auth && session == null)) throw const OnlineError('invalid_session');
     bool current() => !_closed && epoch == _epoch;
-    final result = await _transport.post(route, body, session: session, current: current);
+    final service = const {'friends', 'messages', 'pulse'}.contains(route)
+        ? _social : _transport;
+    final result = await service.post(route, body, session: session, current: current);
     if (!current()) throw const OnlineError('invalid_session');
     return result;
   }
@@ -115,7 +126,9 @@ class OnlineApi {
       throw const OnlineError('admission_pending');
     }
     if (pending == null) {
-      if (_transport is LocalTlsTransport) await _transport.prepare();
+      if (_transport is LocalTlsTransport && compatibility == null) {
+        await checkService();
+      }
       if (_closed || _epoch != epoch) throw const OnlineError('invalid_session');
       final random = Random.secure();
       final attempt = {
@@ -165,6 +178,23 @@ class OnlineApi {
 
   Future<Map<String, dynamic>> profile(String key, {String? nick}) =>
       _post('profile', {'profileKey': key, 'nick': ?nick}, auth: false);
+
+  // The key stays with the profile. A seat bearer must never accompany
+  // a contact, presence or direct-message request.
+  Future<Map<String, dynamic>> contacts(String key, String action, String? peer) =>
+      _post('friends', {'profileKey':key,'action':action,'peer':?peer},auth:false);
+
+  Future<void> presence(String key, bool active) async {
+    final reply = await _post('pulse', {'profileKey':key,'active':active},auth:false);
+    _expect(reply.length==1 && reply['ok']==true);
+  }
+
+  Future<Map<String, dynamic>> thread(String key,String peer,String channel,
+      {String? request,String? text,String? seen}) =>
+      _post('messages',{
+        'profileKey':key, 'peer':peer, 'channel':channel,
+        'request':?request,'text':?text,'seen':?seen,
+      },auth:false);
 
   Future<void> resumeProfile(String key) => _write(() async {
     if (connected || hasPendingAdmission) return;
@@ -253,7 +283,15 @@ class OnlineApi {
         (_target == null || goal == _target) && data['room'] == code && data['seat'] == seat &&
         _names(data['names'], m));
     _expect(!data.containsKey('state'));
-    onlineMembers(data);
+    final players = onlineMembers(data);
+    _expect(!data.containsKey('canFill') || data['canFill'] is bool);
+    if (data['canFill'] == true) {
+      _expect(seat == 0 && players.players.isNotEmpty &&
+          players.players.first != null && m < data['humans']);
+    }
+    if (data.containsKey('botNames')) {
+      _expect(_names(data['botNames'], players.levels.length));
+    }
     _capacity = n as int;
     _target = goal as int;
     return data;
@@ -281,6 +319,13 @@ class OnlineApi {
   }
 
   Future<void> act(int rev, String id) => _move('act', rev, {'id': id});
+  Future<void> fillBots(int members) => _write(() async {
+    if (seat != 0 || members < 1 || members >= (_capacity ?? 0)) {
+      throw const OnlineError('cannot_fill');
+    }
+    final reply = await _post('fill', {'members': members});
+    _expect(reply['ok'] == true);
+  });
   Future<void> next(int rev) => _move('next', rev, {});
 
   // An acknowledgement may beat the next view or trail a newer poll.
@@ -351,6 +396,7 @@ class OnlineApi {
 
   void close() {
     _closed = true;
+    if (!identical(_social, _transport)) _social.disconnect();
     _reset();
   }
 }

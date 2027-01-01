@@ -31,6 +31,8 @@ jobs:
           fi
           set -o pipefail
           python3 -B -m unittest discover -s test -p test_build.py -v 2>&1 | tee "$RUNNER_TEMP/build-tests.log"
+          python3 -B -m unittest discover -s test -p test_release_status.py -v 2>&1 | tee -a "$RUNNER_TEMP/build-tests.log"
+          grep -F 'test_bad_second_apk_keeps_old_status' "$RUNNER_TEMP/build-tests.log" | grep -F ' ... ok'
           grep -F 'test_incompatible_checkout_refused' "$RUNNER_TEMP/build-tests.log" | grep -F ' ... ok'
           grep -F 'test_badging_requires_one_unambiguous_minimum' "$RUNNER_TEMP/build-tests.log" | grep -F ' ... ok'
           grep -F 'test_android_floor_before_local_handoff' "$RUNNER_TEMP/build-tests.log" | grep -F ' ... ok'
@@ -52,7 +54,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ github.repository_owner }}/server
-          ref: refs/tags/v0.2.1
+          ref: refs/tags/v0.3.0
           path: server
           persist-credentials: false
       - name: Check client and server engine versions and generated bridge
@@ -69,6 +71,7 @@ jobs:
         working-directory: mobile
         run: |
           flutter pub get --enforce-lockfile
+          python3 -B -m unittest discover -s test -p test_ui_review.py -v
           flutter analyze --no-pub lib test
           report="$RUNNER_TEMP/host-tests.json"
           flutter test --no-pub --concurrency=1 --dart-define=VISTOKRAT_TEST_NATIVE=true \
@@ -144,8 +147,12 @@ jobs:
             apk="mobile/build/local-apks/app-local-$abi-release.apk"
             badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
             grep -Fq "package: name='com.preferans.preferans'" <<< "$badging"
-            if [[ "$badging" == *android.permission.INTERNET* ]]; then
-              echo "::error::Public test APK requested INTERNET ($abi)"
+            grep -Fq "name='android.permission.INTERNET'" <<< "$badging"
+            grep -Fq "name='android.permission.REQUEST_INSTALL_PACKAGES'" <<< "$badging"
+            "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump resources "$apk" > "$RUNNER_TEMP/$abi.resources"
+            grep -A1 'string/vistokrat_update_channel$' "$RUNNER_TEMP/$abi.resources" | grep -F '() "public"'
+            if grep -Eq 'android.permission.(MANAGE_EXTERNAL_STORAGE|INSTALL_PACKAGES|WRITE_EXTERNAL_STORAGE)' <<< "$badging"; then
+              echo "::error::Unexpected installer or storage access ($abi)"
               exit 1
             fi
           done

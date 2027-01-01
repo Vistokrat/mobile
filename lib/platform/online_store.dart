@@ -7,7 +7,11 @@ import '../online_contract.dart';
 import '../online_version.dart';
 import 'android/android_online_store.dart';
 
+const ownerStoreVersion = 1;
 bool get _isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+Future<String?> installedRelease() async =>
+    _isAndroid ? await readAndroidRelease() : null;
 
 OnlineStore? get defaultOnlineStore =>
     _isAndroid ? const AndroidOnlineStore() : null;
@@ -39,6 +43,13 @@ final class ScopedOnlineStore implements OnlineStore {
       if (text == null) return await action({});
       final decoded = jsonDecode(text);
       if (decoded is! Map<String, dynamic>) throw const OnlineError('storage');
+      // Older records were unversioned. Refuse unknown envelopes even on
+      // logout, so an older installation cannot overwrite another owner.
+      if (decoded.containsKey('version') &&
+          (decoded['version'] is! int || decoded['version'] != ownerStoreVersion ||
+              !decoded.containsKey('owners'))) {
+        throw const OnlineError('storage');
+      }
       if (!decoded.containsKey('owners')) {
         if (!decoded.containsKey('root') && !decoded.containsKey('key')) {
           throw const OnlineError('storage');
@@ -60,7 +71,8 @@ final class ScopedOnlineStore implements OnlineStore {
   }
 
   Future<void> _save(Map<String, dynamic> owners) async {
-    final text = owners.isEmpty ? null : jsonEncode({'owners': owners});
+    final text = owners.isEmpty ? null :
+        jsonEncode({'version': ownerStoreVersion, 'owners': owners});
     // Keep every other owner intact if the Android OnlineSeat limit is reached.
     if (text != null && utf8.encode(text).length > 4096) {
       throw const OnlineError('storage');

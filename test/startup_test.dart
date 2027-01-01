@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:preferans/main.dart';
 import 'package:preferans/menu.dart';
 import 'package:preferans/engine.dart';
+import 'package:preferans/guide.dart' show FirstLesson;
 import 'package:preferans/setup.dart';
 import 'package:preferans/l10n/strings.dart';
 import 'package:preferans/player_hub.dart';
@@ -13,10 +15,12 @@ import 'table_test.dart' show capture,shot;
 
 class _FirstLaunch implements Engine {
   Data? saved;
+  int writes=0;
   @override ClientLog get log=>throw StateError('Unexpected log access');
   @override Future<Data> call(Data command)async {
     if(command['op']=='catalog')return {'games':[], 'players':saved};
     if(command['op']=='players'){
+      writes++;
       saved=command['players'];
       return {'saved':true};
     }
@@ -51,16 +55,30 @@ void main() {
   setUp(loadTableFonts);
   testWidgets('First lesson follows the phone until the player saves a language',(t)async{
     final engine=_FirstLaunch();
+    t.view.devicePixelRatio=1;
+    t.view.physicalSize=const Size(390,844);
+    addTearDown(t.view.reset);
     t.platformDispatcher.localeTestValue=const Locale('en','US');
     addTearDown(t.platformDispatcher.clearLocaleTestValue);
     addTearDown(()=>appLanguage.value='ru');
-    await t.pumpWidget(PreferansApp(engine:engine));
+    await t.pumpWidget(RepaintBoundary(key:shot,child:PreferansApp(engine:engine)));
     await t.pumpAndSettle();
     expect(find.text('Your first trick'),findsOneWidget);
     expect(engine.saved,isNull);
+    final menu=find.byKey(const Key('language-menu'));
+    expect(t.getSemantics(menu),isSemantics(
+      label:'Language',value:'English',isButton:true,hasTapAction:true,
+    ));
+    expect(find.text('Русский'),findsNothing);
+    await capture(t,'language-lesson');
+    await t.tap(menu);
+    await t.pumpAndSettle();
     expect(find.text('Русский').hitTestable(),findsOneWidget);
+    expect(t.getSemantics(find.byKey(const Key('language-en'))),isSemantics(isSelected:true));
+    await capture(t,'language-lesson-open');
     await t.tap(find.text('Русский'));
     await t.pumpAndSettle();
+    expect(engine.writes,1);
     expect(find.text('Я уже умею'),findsOneWidget);
     expect(engine.saved!['language'],'ru');
     expect(engine.saved!['items']['main']['name'],'Игрок 1');
@@ -68,11 +86,95 @@ void main() {
     await t.pumpWidget(PreferansApp(engine:engine));
     await t.pumpAndSettle();
     expect(find.text('Я уже умею'),findsOneWidget);
+    expect(find.text('Русский'),findsOneWidget);
+    expect(find.text('English'),findsNothing);
+    await t.tap(menu);
+    await t.pumpAndSettle();
     await t.tap(find.text('English'));
     await t.pumpAndSettle();
+    expect(engine.writes,2);
+    expect(engine.saved!['language'],'en');
     expect(find.text('Your first trick'),findsOneWidget);
     expect(engine.saved!['items']['main']['name'],'Player 1');
     expect(t.takeException(),isNull);
+  });
+  testWidgets('Dismiss language on a narrow phone without writing or skipping the lesson',(t)async{
+    t.view.devicePixelRatio=1;
+    t.view.physicalSize=const Size(320,568);
+    t.platformDispatcher.textScaleFactorTestValue=2;
+    t.platformDispatcher.localeTestValue=const Locale('ru');
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    addTearDown(t.platformDispatcher.clearLocaleTestValue);
+    addTearDown(()=>appLanguage.value='ru');
+    final engine=_FirstLaunch();
+    await t.pumpWidget(RepaintBoundary(key:shot,child:PreferansApp(engine:engine)));
+    await t.pumpAndSettle();
+    final field=find.byKey(const Key('language-menu'));
+    await capture(t,'language-lesson-320');
+    for(final back in [false,true]){
+      await t.tap(field);
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('language-ru')).hitTestable(),findsOneWidget);
+      expect(find.byKey(const Key('language-en')).hitTestable(),findsOneWidget);
+      if(back){
+        await t.binding.handlePopRoute();
+      }else{
+        await capture(t,'language-lesson-open-320');
+        await t.tapAt(const Offset(4,4));
+      }
+      await t.pumpAndSettle();
+      expect(find.text('English'),findsNothing);
+      expect(find.text('Ваша первая взятка'),findsOneWidget);
+      expect(engine.writes,0);
+      expect(engine.saved,isNull);
+      expect(appLanguage.value,'ru');
+    }
+    expect(t.takeException(),isNull);
+  });
+  testWidgets('Keyboard selection in the lesson can be retried after a failed language save',(t)async{
+    addTearDown(()=>appLanguage.value='ru');
+    appLanguage.value='ru';
+    final attempts=<String>[];
+    await t.pumpWidget(MaterialApp(theme:clayTheme(),home:FirstLesson(
+      progress:const {},
+      onSave:(_)async=>fail('Language must not advance the lesson'),
+      onStart:()async=>fail('Unexpected game'),
+      onSkip:()async=>fail('Unexpected skip'),
+      onLanguage:(code)async{
+        attempts.add(code);
+        if(attempts.length==1)throw const EngineFailure('write failed');
+        appLanguage.value=code;
+      },
+    )));
+    await t.pumpAndSettle();
+    Future<void> press(LogicalKeyboardKey key)async{
+      await t.sendKeyEvent(key);
+      await t.pumpAndSettle();
+    }
+    await press(LogicalKeyboardKey.tab);
+    await press(LogicalKeyboardKey.tab);
+    final field=find.byKey(const Key('language-menu'));
+    expect(t.getSemantics(field),isSemantics(isFocused:true));
+    await press(LogicalKeyboardKey.enter);
+    final english=find.byKey(const Key('language-en'));
+    expect(english.hitTestable(),findsOneWidget);
+    await press(LogicalKeyboardKey.arrowDown);
+    await press(LogicalKeyboardKey.arrowDown);
+    expect(t.getSemantics(english),isSemantics(isFocused:true));
+    await press(LogicalKeyboardKey.enter);
+    expect(attempts,['en']);
+    expect(appLanguage.value,'ru');
+    final error=msgText('player_hub_002');
+    expect(find.text(error).hitTestable(),findsOneWidget);
+    expect(find.text('Ваша первая взятка'),findsOneWidget);
+    await t.tap(field);
+    await t.pumpAndSettle();
+    await t.tap(english);
+    await t.pumpAndSettle();
+    expect(attempts,['en','en']);
+    expect(find.text(error),findsNothing);
+    expect(find.text('Your first trick'),findsOneWidget);
   });
   test('Existing names and saved tables stay literal when language changes',(){
     final existing=<String,dynamic>{'selected':'main','items':<String,dynamic>{

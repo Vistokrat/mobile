@@ -2,6 +2,22 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## 0.1.16+35
+
+- Fix the Android splash badge framing and status bar contrast across light/night themes and Flutter rendering.
+- [Install +35 manually over +32](HOWTOINSTALL.md). Starting with +33, the public test APK checks GitHub Releases for `status.json` at startup and from **Profile & stats** (so +33 can update to +35 in-app). You choose whether to download an update and confirm installation in Android.
+- Verify the APK’s size, SHA-256, package, signer, architecture and version before opening the installer. Cleanup covers only the updater’s own temporary APKs. Local games and Bluetooth remain available offline.
+- Select a language on first launch or in the profile. See the app version in the profile.
+
+### Online play on a test server
+
+The public APK has no game server configured. These features require a separate build with the test server’s public CA certificate. This build checks update status only.
+
+- Request friendship by ID or from the player list. Read and send private messages, see unread counts, block contacts and opt in to sharing presence.
+- Let the host fill vacant seats with named, clearly labelled bots.
+- Check server and feature compatibility before sending profile data. Offer a retry when the server is offline.
+- Online play requires server 0.3.0. The game engine, rules and game protocol stay unchanged.
+
 ## 0.1.15+32
 
 - Adapt the menu, bidding and scores to larger type on narrow screens. Keep the turn, contract and legal cards visible. Cancel a drag when the table resizes.

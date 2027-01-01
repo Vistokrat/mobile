@@ -29,10 +29,12 @@ internal class OnlineSeat(context: Context, messenger: BinaryMessenger, profile:
         channel.setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
-                    "version" -> {
+                    "version", "release" -> {
                         @Suppress("DEPRECATION")
                         val installed = context.packageManager.getPackageInfo(context.packageName, 0)
-                        result.success(installed.versionName)
+                        val name = installed.versionName ?: throw IOException()
+                        val build = context.getString(R.string.vistokrat_build_number)
+                        result.success(if (call.method == "release") "$name+$build" else name)
                     }
                     "restore" -> result.success(read())
                     "remember" -> {
