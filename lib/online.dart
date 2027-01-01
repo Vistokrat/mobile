@@ -12,6 +12,9 @@ import 'engine.dart';
 import 'live_table.dart';
 import 'online_api.dart';
 import 'online_player.dart';
+import 'social.dart';
+import 'online_vacancies.dart';
+import 'bot_names.dart';
 import 'platform/android/android_room_invites.dart';
 import 'reference.dart';
 import 'scores.dart';
@@ -21,6 +24,9 @@ import 'table_preferences.dart';
 
 part 'online_controls.dart';
 part 'online_profile.dart';
+part 'online_contacts.dart';
+part 'online_friends.dart';
+part 'online_chat.dart';
 part 'online_match.dart';
 
 enum _Page { start, create, join, quick }
@@ -49,6 +55,7 @@ class OnlineRoom extends StatefulWidget {
 
 class _OnlineRoomState extends State<OnlineRoom> with WidgetsBindingObserver {
   OnlineApi get api => widget.api;
+  _Contacts? _contacts;
   void _update(VoidCallback apply) {
     if (mounted) setState(apply);
   }
@@ -65,6 +72,7 @@ class _OnlineRoomState extends State<OnlineRoom> with WidgetsBindingObserver {
   bool _rated = false;
   bool _preparing = false;
   bool _profileUnavailable = false;
+  OnlineError? _entryFailure;
   String? _pendingInvite;
   Timer? _searchTimer;
   List<PlayerSummary?> _people = const [];
@@ -109,6 +117,7 @@ class _OnlineRoomState extends State<OnlineRoom> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     widget.invites?.addListener(_onInvitation);
     if (widget.player != null) {
+      _contacts = _Contacts(widget.player!);
       _preparing = true;
       WidgetsBinding.instance.addPostFrameCallback((_) { if(mounted) _bootstrap(); });
     }
@@ -123,6 +132,7 @@ class _OnlineRoomState extends State<OnlineRoom> with WidgetsBindingObserver {
   @override
   void dispose() {
     widget.invites?.removeListener(_onInvitation);
+    _contacts?.dispose();
     _searchTimer?.cancel();
     _stopReading();
     WidgetsBinding.instance.removeObserver(this);
@@ -186,6 +196,14 @@ class _OnlineRoomState extends State<OnlineRoom> with WidgetsBindingObserver {
       if (previous != null && rev < previous) throw OnlineError('stale_revision');
       final incoming = response['state'] as Data;
       _members(response);
+      if (_levels.isNotEmpty) {
+        final names = List<String>.from(incoming['names'] as List);
+        final firstBot = names.length - _levels.length;
+        for (var i = firstBot; i < names.length; i++) {
+          names[i] = localizedBotName(names[i], i - firstBot + 1);
+        }
+        incoming['names'] = names;
+      }
       if ((_rated || _levels.isNotEmpty) && incoming['game'] is Data) {
         final game = incoming['game'] as Data;
         incoming['game'] = {...game, 'actions': [
@@ -256,11 +274,12 @@ class _OnlineRoomState extends State<OnlineRoom> with WidgetsBindingObserver {
     }
   }
 
-  // Close the table's open sheets so voters cannot miss a short ballot.
+  // A chat or roster can be several routes above the table. Stop at this
+  // exact table so a short ballot can never pop the caller's menu.
   void _dismissPanels() {
     final room = ModalRoute.of(context);
     if (room != null && room.isActive && !room.isCurrent) {
-      Navigator.of(context).popUntil((route) => route is! PopupRoute);
+      Navigator.of(context).popUntil((route) => route == room);
     }
   }
 
@@ -299,6 +318,7 @@ class _OnlineRoomState extends State<OnlineRoom> with WidgetsBindingObserver {
         // Once the assigned seat expires this request must never requeue.
         await player.clearFinishedSearch();
         await player.refresh();
+        if (mounted) _contacts?.start(player.summary);
       } on OnlineError catch (fault) {
         _formError = gameTerm(fault.message);
       } finally {
@@ -550,7 +570,7 @@ class _OnlineRoomState extends State<OnlineRoom> with WidgetsBindingObserver {
           actions: [
             if (state != null && _people.isNotEmpty)
               IconButton(tooltip:msgText('online_016'),icon:const Icon(Icons.group_outlined),
-                onPressed:()=>_showPlayers(state)),
+                onPressed:_held ? null : ()=>_showPlayers(state)),
             if (state != null) ...[
               Text(msgText('nearby_043', [api.seat + 1]), style: const TextStyle(fontSize: 14, color: brass)),
               IconButton(tooltip: msgText('application_067'), icon: const Icon(Icons.table_chart_outlined),
@@ -605,6 +625,7 @@ class _OnlineRoomState extends State<OnlineRoom> with WidgetsBindingObserver {
                     ? LiveTable(
                         state: state,
                         send: _move,
+                        playerAction: _playerAction,
                         busy: _sending,
                         paused: _held || _fault != null || _resuming || !_foreground,
                         dealIn: true,
@@ -668,7 +689,8 @@ class _OnlineRoomState extends State<OnlineRoom> with WidgetsBindingObserver {
             const Divider(height: 32),
             Text('Vistokrat ${info.client.app}', style: _small),
             Text(msgText('online_028', [info.client.engine]), style: _small),
-            Text(msgText('online_029', [info.serverEngine]), style: _small),
+            Text(msgText('serverRelease', [info.server]), style: _small),
+            Text(msgText('online_029', [info.engineBuild]), style: _small),
             Text(msgText('online_030', [onlineProtocol]), style: _small),
             const SizedBox(height: 16),
             Text(info.recommended
@@ -770,7 +792,14 @@ class _OnlineRoomState extends State<OnlineRoom> with WidgetsBindingObserver {
   }
 
   Widget _entry() {
-    if (_preparing) return const Center(child:CircularProgressIndicator());
+    if (_preparing) {
+      return _column([
+        const Center(child:CircularProgressIndicator()),
+        const SizedBox(height:18),
+        Text(msgText('serviceChecking'),style:_small,textAlign:TextAlign.center),
+      ]);
+    }
+    if (_entryFailure case final issue?) return _unavailable(issue);
     if (api.hasPendingAdmission) {
       return _column([
         Text(msgText('online_041'), style: header),
@@ -900,6 +929,7 @@ class _OnlineRoomState extends State<OnlineRoom> with WidgetsBindingObserver {
     }
     final seats = lobby['seats'] as int;
     final members = lobby['members'] as int;
+    final vacancies = seatsToFill(seats, members, _levels.length);
     return _column([
       Text(msgText('online_056'), textAlign: TextAlign.center, style: _small),
       Semantics(
@@ -917,6 +947,13 @@ class _OnlineRoomState extends State<OnlineRoom> with WidgetsBindingObserver {
         Text(msgText('online_026', [info.client.rules]), textAlign: TextAlign.center, style: _small),
       const SizedBox(height: 24),
       Text(msgText('online_063', [members + _levels.length, seats]), style: header),
+      if (lobby['canFill'] == true && vacancies > 0) ...[
+        const SizedBox(height: 12),
+        _button(msgText('startWithBots'), Icons.smart_toy_outlined,
+          _blocked || _sharing ? null : () => _write(() => api.fillBots(members))),
+        const SizedBox(height: 8),
+        Text(msgText('botFillSeats',[vacancies]),style:_small,textAlign:TextAlign.center),
+      ],
       const SizedBox(height: 12),
       DecoratedBox(
         decoration: claySurface(radius:18),

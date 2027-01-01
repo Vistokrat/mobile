@@ -253,6 +253,7 @@ class LiveTable extends StatefulWidget {
     this.mirror = false,
     this.paused = false,
     this.onDecisionReady,
+    this.playerAction,
     this.coach = false,
     this.keepCoach = false,
     this.preferences = const TablePreferences(),
@@ -266,6 +267,7 @@ class LiveTable extends StatefulWidget {
   final bool mirror, paused;
   final bool coach, keepCoach;
   final ValueChanged<int>? onDecisionReady;
+  final VoidCallback? Function(int seat)? playerAction;
   final TablePreferences preferences;
 
   @override
@@ -1131,6 +1133,8 @@ class _LiveTableState extends State<LiveTable> with WidgetsBindingObserver {
               : msgText('live_table_086', [t.name(t.actor)]);
             final opponents = Row(children: [
                     for (final s in others) Expanded(child: _Seat(turn: t, seat: s, compact: compact,
+                      onPlayer: s < t.humans && s != t.me && !widget.paused && !widget.busy
+                          ? widget.playerAction?.call(s) : null,
                       onOpen: () => _showSheet(t.name(s), [
                         _Cards(ids: t.publicHand(s), preferences:t.preferences),
                       ]))),
@@ -1375,7 +1379,9 @@ class _SuitIcon extends CustomPainter{
 }
 
 class _Seat extends StatelessWidget {
-  const _Seat({required this.turn, required this.seat, required this.onOpen,required this.compact});
+  const _Seat({required this.turn, required this.seat, required this.onOpen,
+      required this.compact, this.onPlayer});
+  final VoidCallback? onPlayer;
   final bool compact;
   final _Turn turn;
   final int seat;
@@ -1393,7 +1399,8 @@ class _Seat extends StatelessWidget {
         ? gameTerm(bids.last['label'] as String)
         : isDeclarer ? msgText('live_table_029') : isWhist ? msgText('first_lesson_053') : '';
     final active=turn.actor==seat;
-    return AnimatedContainer(
+    final bot=seat>=turn.humans && seat<turn.names.length;
+    final content=AnimatedContainer(
       duration:MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:130),
       margin:const EdgeInsets.symmetric(horizontal:5),
       padding:const EdgeInsets.fromLTRB(6,5,6,5),
@@ -1402,8 +1409,11 @@ class _Seat extends StatelessWidget {
       child: Column(children: [
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           if (isDealer) const _DealerMark(),
-          Flexible(child: Text(turn.name(seat), overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w700, color: ivory))),
+          Flexible(child:bot ? _BotSeatName(turn:turn,seat:seat) :
+              Text(turn.name(seat),overflow:TextOverflow.ellipsis,maxLines:1,
+                style:TextStyle(fontWeight:FontWeight.w700,color:ivory,
+                    decoration:onPlayer!=null?TextDecoration.underline:null,
+                    decorationColor:const Color(0x887bc7b0)))),
           if (turn.phase=='play' && seat < counts.length) Padding(padding:const EdgeInsets.only(left:6),
             child:Semantics(label:msgText('live_table_097', [counts[seat]]),excludeSemantics:true,
             child:Row(mainAxisSize:MainAxisSize.min,children:[
@@ -1435,6 +1445,35 @@ class _Seat extends StatelessWidget {
           Text(label, style: _gold, maxLines: 1, overflow: TextOverflow.ellipsis),
       ]),
     );
+    if (onPlayer==null) return content;
+    return Semantics(button:true,label:msgText('friendsActions',[turn.name(seat)]),
+      child:Material(color:Colors.transparent,child:InkWell(
+        key:Key('live-profile-$seat'),onTap:onPlayer,
+        borderRadius:BorderRadius.circular(18),
+        child:ConstrainedBox(constraints:const BoxConstraints(minHeight:48),child:content),
+      )));
+  }
+}
+
+// On a tight table a distinguishing number is more useful than two equal
+// ellipses. The full name remains available to screen readers and on hold.
+class _BotSeatName extends StatelessWidget {
+  const _BotSeatName({required this.turn,required this.seat});
+  final _Turn turn;
+  final int seat;
+  @override
+  Widget build(BuildContext context) {
+    final name=turn.name(seat);
+    const text=TextStyle(fontWeight:FontWeight.w700,color:ivory,fontSize:14);
+    return Tooltip(message:name,excludeFromSemantics:true,child:LayoutBuilder(
+      builder:(context,box){
+        final short=box.maxWidth<MediaQuery.textScalerOf(context).scale(14)*6;
+        return Semantics(label:name,excludeSemantics:true,
+          child:FittedBox(fit:BoxFit.scaleDown,child:Text(
+            short?msgText('online_match_024',[seat-turn.humans+1]):name,
+            key:Key('live-bot-$seat'),style:text,maxLines:1)));
+      },
+    ));
   }
 }
 

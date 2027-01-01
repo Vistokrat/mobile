@@ -1,7 +1,7 @@
 name: preferans
 description: "Vistokrat. Преферанс за одним столом и по сети."
 publish_to: 'none'
-version: 0.1.15+32
+version: 0.1.16+33
 
 environment:
   sdk: ^3.13.0

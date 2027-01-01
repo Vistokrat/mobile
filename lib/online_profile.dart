@@ -1,19 +1,24 @@
 part of 'online.dart';
 
 Future<void> showOnlineProfile(BuildContext context, OnlinePlayer player) =>
+    _openProfile(context,player,null);
+
+Future<void> _openProfile(BuildContext context, OnlinePlayer player, _Contacts? contacts) =>
     Navigator.of(context).push<void>(MaterialPageRoute(
-      builder: (_) => _OnlineProfile(player),
+      builder: (_) => _OnlineProfile(player,contacts),
     ));
 
 class _OnlineProfile extends StatefulWidget {
-  const _OnlineProfile(this.player);
+  const _OnlineProfile(this.player,this.contacts);
   final OnlinePlayer player;
+  final _Contacts? contacts;
   @override
   State<_OnlineProfile> createState() => _OnlineProfileState();
 }
 
 class _OnlineProfileState extends State<_OnlineProfile> {
   final _name = TextEditingController();
+  late final _Contacts _contacts;
   bool busy = true;
   String? problem;
   bool editing = false;
@@ -21,11 +26,13 @@ class _OnlineProfileState extends State<_OnlineProfile> {
   @override
   void initState() {
     super.initState();
+    _contacts = widget.contacts ?? _Contacts(widget.player);
     _load();
   }
 
   @override
   void dispose() {
+    if (widget.contacts == null) _contacts.dispose();
     _name.dispose();
     super.dispose();
   }
@@ -33,8 +40,13 @@ class _OnlineProfileState extends State<_OnlineProfile> {
   Future<void> _load({String? nick}) async {
     setState(() { busy = true; problem = null; });
     try {
+      if (widget.contacts == null && nick == null && !widget.player.api.connected) {
+        await widget.player.api.checkService();
+        if (!mounted) return;
+      }
       final current = await widget.player.refresh(nick:nick);
       if (!mounted) return;
+      _contacts.start(current);
       _name.text = current?.nick ?? '';
       editing = current == null;
       if (nick != null) FocusScope.of(context).unfocus();
@@ -81,6 +93,10 @@ class _OnlineProfileState extends State<_OnlineProfile> {
                 }),child:Text(msgText('application_046'))),
               ] else if (current != null) ...[
                 _ProfileHeading(current),
+                if (_contacts.myId != null) ...[
+                  const SizedBox(height:12),
+                  _FriendsButton(_contacts),
+                ],
                 if (!locked) TextButton.icon(icon:const Icon(Icons.edit_outlined,size:17),
                   onPressed:busy ? null : ()=>setState(()=>editing=true),label:Text(msgText('online_profile_008')))
                 else Text(msgText('online_profile_009'),style:_small),

@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:preferans/clay.dart';
 import 'package:preferans/clay_switch.dart';
 import 'package:preferans/engine.dart';
 import 'package:preferans/l10n/strings.dart';
@@ -11,6 +13,8 @@ import 'package:preferans/pool_board.dart';
 import 'package:preferans/scores.dart';
 
 import 'bid_picker_test.dart' as bids show auction, table, tap;
+import 'support/table_fonts.dart';
+import 'table_test.dart' show capture, shot;
 
 class _NoGameCommands implements Engine {
   @override
@@ -47,6 +51,8 @@ const _players = <String, dynamic>{
 };
 
 Widget _hub(Future<void> Function(PlayerBook) save) => MaterialApp(
+  theme: clayTheme(),
+  debugShowCheckedModeBanner: false,
   home: PlayerHub(
     initial: const PlayerBook(_players),
     engine: _NoGameCommands(),
@@ -55,16 +61,19 @@ Widget _hub(Future<void> Function(PlayerBook) save) => MaterialApp(
 );
 
 Future<Finder> _languageButton(WidgetTester t, String language) async {
-  final target = find.byKey(Key('lang-$language'));
-  if (target.evaluate().isEmpty) {
-    await t.scrollUntilVisible(target, 150,
+  final field = find.byKey(const Key('language-menu'));
+  if (field.evaluate().isEmpty) {
+    await t.scrollUntilVisible(field, 150,
       scrollable: find.descendant(
         of: find.byType(ListView), matching: find.byType(Scrollable),
       ).first,
     );
   }
-  await t.ensureVisible(target);
+  if (field.hitTestable().evaluate().isEmpty) await t.ensureVisible(field);
   await t.pumpAndSettle();
+  await t.tap(field);
+  await t.pumpAndSettle();
+  final target = find.byKey(Key('language-$language'));
   expect(target.hitTestable(), findsOneWidget);
   return target;
 }
@@ -83,6 +92,48 @@ Data _score() => {
 };
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  // Load before a RenderObject can subscribe to font change notifications.
+  setUp(loadTableFonts);
+
+  test('Unknown language from a later build leaves profile data untouched', () {
+    final old = {..._players, 'language': 'unknown-locale'};
+    final before = jsonEncode(old);
+    final restored = PlayerBook.onDevice(old, 'en');
+    expect(languageNames.containsKey(old['language']), isFalse);
+    expect(restored.language, 'ru');
+    expect(restored.withLanguage('en').items, _players['items']);
+    expect(jsonEncode(old), before);
+  });
+  testWidgets('Profile language selection can be dismissed or reselected without writing', (t) async {
+    _narrow(t, 'ru');
+    final saved = <PlayerBook>[];
+    await t.pumpWidget(RepaintBoundary(
+      key: shot,
+      child: _hub((book) async => saved.add(book)),
+    ));
+    final field = find.byKey(const Key('language-menu'));
+    expect(t.getSemantics(field), isSemantics(
+      label: 'Язык', value: 'Русский', isButton: true, hasTapAction: true, isExpanded: false,
+    ));
+    expect(find.text('English'), findsNothing);
+    final active = await _languageButton(t, 'ru');
+    expect(find.descendant(of: active, matching: find.byIcon(Icons.check_rounded)), findsOneWidget);
+    expect(t.getSemantics(active), isSemantics(label: 'Русский', isSelected: true));
+    expect(find.text('English').hitTestable(), findsOneWidget);
+    await capture(t, 'language-profile-320');
+    await t.tap(active);
+    await t.pumpAndSettle();
+    expect(find.text('English'), findsNothing);
+    await _languageButton(t, 'en');
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    expect(find.text('English'), findsNothing);
+    expect(saved, isEmpty);
+    expect(appLanguage.value, 'ru');
+    expect(find.text('Профиль'), findsOneWidget);
+  });
+
   testWidgets('Profile commits language only after save and preserves identities', (t) async {
     _narrow(t, 'ru');
     final pending = Completer<void>();
@@ -95,6 +146,10 @@ void main() {
     final english = await _languageButton(t, 'en');
     await t.tap(english);
     await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(t.getSemantics(find.byKey(const Key('language-menu'))), isSemantics(
+      value: 'Русский', isEnabled: false, hasTapAction: false,
+    ));
     expect(saved, hasLength(1));
     expect(appLanguage.value, 'ru');
     expect(find.text('Профиль'), findsOneWidget);
@@ -128,14 +183,18 @@ void main() {
       expect(book.language, 'en');
       expect(book.items, _players['items']);
     }));
+    await t.ensureVisible(find.byKey(const Key('language-menu')));
+    await t.pumpAndSettle();
     await t.tap(await _languageButton(t, 'en'));
     await t.pumpAndSettle();
     expect(attempts, 1);
+    expect(find.text('Нет места').hitTestable(), findsOneWidget);
     expect(appLanguage.value, 'ru');
     expect(find.text('Профиль'), findsOneWidget);
     await t.tap(await _languageButton(t, 'en'));
     await t.pumpAndSettle();
     expect(attempts, 2);
+    expect(find.text('Нет места'), findsNothing);
     expect(appLanguage.value, 'en');
     expect(find.text('Profile'), findsOneWidget);
     expect(t.takeException(), isNull);

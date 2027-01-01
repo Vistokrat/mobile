@@ -511,17 +511,10 @@ class _FirstLessonState extends State<FirstLesson> {
                   crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 16,
                   children: [
                     if (_page.step == 0 && widget.onLanguage != null)
-                      Wrap(spacing: 8, alignment: WrapAlignment.center, children: [
-                        for (final language in languageNames.entries)
-                          ChoiceChip(
-                            key: Key('lesson-language-${language.key}'),
-                            showCheckmark: false,
-                            label: Text(language.value),
-                            labelStyle: choiceStyle(displayLanguage == language.key),
-                            selected: displayLanguage == language.key,
-                            onSelected: _busy ? null : (_) => _changeLanguage(language.key),
-                          ),
-                      ]),
+                      LanguageMenu(
+                        value: displayLanguage,
+                        onChanged: _busy ? null : _changeLanguage,
+                      ),
                     if (_error != null) Semantics(liveRegion: true, child: Text(_error!, style: _gold)),
                     if (_unsaved) ...[
                       Semantics(liveRegion: true, child: Text(

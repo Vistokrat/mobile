@@ -1,4 +1,5 @@
 import 'l10n/catalog.dart';
+import 'bot_names.dart';
 import 'package:material_ui/material_ui.dart';
 import 'clay_switch.dart';
 import 'deck.dart';
@@ -35,6 +36,9 @@ class _SetupState extends State<Setup>{
   bool timed=false;
   bool allowPeek=false;
   final levels=[1,1];
+  final _draw=BotDraw();
+  List<String> get _opponents=>_draw.forTable(
+    names.take(humans).map((field)=>field.text), count-humans);
   late Data rules;
   final names=List.generate(6,(i)=>TextEditingController(text:msgText('nearby_021', [i+1])));
   final prices=TextEditingController(),starts=TextEditingController(),target=TextEditingController();
@@ -143,7 +147,7 @@ class _SetupState extends State<Setup>{
     FocusScope.of(context).unfocus();
     try{
       rules=_draft();
-      final seats=[for(int i=0;i<count;i++)i<humans?names[i].text.trim():msgText('online_match_024', [i-humans+1])];
+      final seats=[for(final field in names.take(humans))field.text.trim(),..._opponents];
       if(!switching&&(seats.any((s)=>s.isEmpty)||seats.toSet().length!=seats.length)){
         setState(()=>error=msgText('setup_001'));return;
       }
@@ -241,7 +245,7 @@ class _SetupState extends State<Setup>{
               for(int i=0;i<count-humans;i++)
                 Padding(padding:const EdgeInsets.only(bottom:12), child:DropdownButtonFormField<int>(
                   key:Key('bot-level-$i'),initialValue:levels[i],isExpanded:true,
-                  decoration:InputDecoration(labelText:msgText('online_match_024', [i+1])),
+                  decoration:InputDecoration(labelText:_opponents[i]),
                   items:[for(final (level,name) in botLevels.indexed)
                     DropdownMenuItem(value:level,child:Text(name))],
                   onChanged:(v){if(v!=null)setState(()=>levels[i]=v);})),
@@ -343,6 +347,7 @@ class _SetupState extends State<Setup>{
 
   Widget seatRow(int i)=>Row(children:[
     Expanded(child:i<humans?TextField(controller:names[i],maxLength:24,
+      onChanged:count>humans?(_)=>setState((){}):null,
       onTap:widget.manual?(){
         if(names[i].text==msgText('nearby_021', [i+1])){
           names[i].selection=TextSelection(baseOffset:0,extentOffset:names[i].text.length);
@@ -350,7 +355,7 @@ class _SetupState extends State<Setup>{
       }:null,
       onTapOutside:(_)=>FocusScope.of(context).unfocus(),
       decoration:InputDecoration(labelText:humans==1?msgText('setup_035'):msgText('config_library_035', [i+1]),counterText:'')):
-      Text(msgText('online_match_024', [i-humans+1]))),
+      Text(_opponents[i-humans])),
     TextButton(onPressed:()=>setState(()=>dealer=i),
       child:Text(i==dealer?msgText('live_table_027'):msgText('setup_036'),style:TextStyle(color:i==dealer?brass:const Color(0xffc7e0d5)))),
   ]);

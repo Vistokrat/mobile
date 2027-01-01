@@ -2,6 +2,10 @@ import 'online_contract.dart';
 import 'version_mismatch.dart';
 
 const onlineProtocol = 2;
+const supportedServer = '0.3.0';
+const friendsVersion = 1;
+const chatVersion = 1;
+const fillVersion = 1;
 const _prefix = 'X-Vistokrat-';
 final _version = RegExp(r'^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$');
 
@@ -16,7 +20,7 @@ final class ClientBuild {
   // Keep the native build intact for diagnostics and reject unknown suffixes.
   String get _wireEngine => engine == '0.1.1+2' ? '0.1.1' : engine;
 
-  Map<String, String> headers() {
+  Map<String, String> headers([String route = '']) {
     if (!_version.hasMatch(app) || !_version.hasMatch(_wireEngine) ||
         rules < 1 || rules > 65535) {
       throw const OnlineError('build_unavailable');
@@ -26,15 +30,34 @@ final class ClientBuild {
       '${_prefix}Engine': _wireEngine,
       '${_prefix}Protocol': '$onlineProtocol',
       '${_prefix}Rules': '$rules',
+      if (route == 'friends' || route == 'pulse' || route == 'messages')
+        '${_prefix}Friends': '$friendsVersion',
+      if (route == 'messages') '${_prefix}Chat': '$chatVersion',
+      if (route == 'fill') '${_prefix}Fill': '$fillVersion',
     };
   }
 }
 
 final class RoomCompatibility {
-  const RoomCompatibility(this.client, this.serverEngine, this.recommended);
+  const RoomCompatibility._(this.client, this.serverEngine, this.recommended,
+      this.server, this.engineBuild, this.friends, this.chat, this.fill);
   final ClientBuild client;
   final String serverEngine;
   final bool recommended;
+  final String server;
+  final String engineBuild;
+  final int friends;
+  final int chat;
+  final int fill;
+
+  void requireRoute(String route) {
+    if ((route == 'fill' && fill != fillVersion) ||
+        (route == 'messages' && chat != chatVersion) ||
+        ((route == 'friends' || route == 'pulse' || route == 'messages') &&
+            friends != friendsVersion)) {
+      throw const OnlineError('feature_mismatch');
+    }
+  }
 
   static RoomCompatibility check(ClientBuild local, List<String>? Function(String) values) {
     String read(String key) {
@@ -68,6 +91,12 @@ final class RoomCompatibility {
             (local._wireEngine == '0.1.0' && update == 'recommended'))) {
       throw const OnlineError('server_incompatible');
     }
-    return RoomCompatibility(local, engine, update == 'recommended');
+    final server = read('Server');
+    final build = read('Engine-Build');
+    if (server != supportedServer || build != '0.1.1+2') {
+      throw const OnlineError('server_incompatible');
+    }
+    return RoomCompatibility._(local, engine, update == 'recommended', server,
+        build, number('Friends'), number('Chat'), number('Fill'));
   }
 }

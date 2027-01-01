@@ -15,6 +15,7 @@ class MainActivity : FlutterActivity() {
     private var profile: OnlineSeat? = null
     private var configFiles: ConfigFiles? = null
     private var invites: RoomInvites? = null
+    private var updates: AppUpdates? = null
     private var cover: View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,6 +39,8 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun disposeOnline() {
+        updates?.dispose()
+        updates = null
         configFiles?.dispose()
         configFiles = null
         invites?.dispose()
@@ -84,6 +87,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         disposeOnline()
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        updates = AppUpdates(this, messenger)
         configFiles = ConfigFiles(this, messenger)
         invites = RoomInvites(this, messenger)
         profile = OnlineSeat(applicationContext, messenger, profile = true)

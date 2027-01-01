@@ -7,6 +7,10 @@ extension _OnlineMatch on _OnlineRoomState {
     try {
       await player.restore();
       if (!mounted) return;
+      if (restoring && !player.searching && !api.hasPendingAdmission) {
+        await api.checkService();
+        if (!mounted) return;
+      }
       if (player.searching) {
         if (api.connected) {
           await player.poll();
@@ -23,11 +27,16 @@ extension _OnlineMatch on _OnlineRoomState {
         }
       }
     } on OnlineError catch (e) {
-      _formError = gameTerm(e.message);
+      if (restoring && !api.connected && !player.searching && !api.hasPendingAdmission) {
+        _entryFailure = e;
+      } else {
+        _formError = gameTerm(e.message);
+      }
     } finally {
       _update(() { _preparing = false; });
     }
-    if (!mounted) return;
+    if (!mounted || _entryFailure != null) return;
+    _contacts?.start(player.summary);
     _onInvitation();
     if (restoring && api.connected) await _read();
     if (_searching) await _poll();
@@ -36,7 +45,10 @@ extension _OnlineMatch on _OnlineRoomState {
   void _onInvitation() {
     final inbox = widget.invites;
     final code = inbox?.value;
-    if (inbox == null || code == null || _preparing || !mounted || !_foreground) return;
+    if (inbox == null || code == null || _preparing || _entryFailure != null ||
+        !mounted || !_foreground) {
+      return;
+    }
     inbox.value = null;
     if (api.connected || api.hasPendingAdmission || _sending || _searching || ModalRoute.of(context)?.isCurrent != true) {
       _notice(msgText('online_match_001'));
@@ -149,12 +161,15 @@ extension _OnlineMatch on _OnlineRoomState {
   void _members(Data reply) {
     final members = onlineMembers(reply);
     _people = members.players;
+    if (api.seat >= 0 && api.seat < _people.length) {
+      _contacts?.start(_people[api.seat]);
+    }
     _levels = members.levels;
     _rated = members.rated;
   }
 
   Future<void> _openPlayer() async {
-    await showOnlineProfile(context,widget.player!);
+    await _openProfile(context, widget.player!, _contacts);
     _update(() { _formError = null; });
   }
 
@@ -162,6 +177,7 @@ extension _OnlineMatch on _OnlineRoomState {
     _update(() { _preparing = true; });
     try {
       await widget.player!.refresh();
+      if (mounted) _contacts?.start(widget.player!.summary);
       _update(() { _profileUnavailable = false; _formError = null; });
     } on OnlineError catch (error) {
       _update(() { _profileUnavailable = true; _formError = gameTerm(error.message); });
@@ -169,6 +185,29 @@ extension _OnlineMatch on _OnlineRoomState {
       _update(() { _preparing = false; });
     }
   }
+
+  Widget _unavailable(OnlineError error) => _column([
+    const Icon(Icons.cloud_off_rounded, color:brass, size:54),
+    const SizedBox(height:20),
+    Text(msgText(const {'protocol_mismatch', 'server_incompatible', 'feature_mismatch',
+        'update_required', 'rules_mismatch', 'engine_incompatible'}.contains(error.code)
+        ? 'serviceVersion' : error.code == 'connection'
+            ? 'serviceOffline' : 'serviceEntryFailed'),style:header,textAlign:TextAlign.center),
+    const SizedBox(height:10),
+    Text(error.code == 'connection' ? msgText('serviceOfflineHelp') : gameTerm(error.message),
+        style:_small,textAlign:TextAlign.center),
+    const SizedBox(height:24),
+    _button(msgText('serviceRetry'), Icons.refresh_rounded, () {
+      if (_preparing || _sending) return;
+      _update(() { _preparing=true; _entryFailure=null; _formError=null; });
+      unawaited(_bootstrap());
+    }),
+    const SizedBox(height:8),
+    TextButton(onPressed:() {
+      widget.invites?.value = null;
+      Navigator.of(context).maybePop();
+    },child:Text(msgText('serviceHome'))),
+  ]);
 
   Widget _profileEntry() {
     if (_profileUnavailable) {
@@ -192,6 +231,10 @@ extension _OnlineMatch on _OnlineRoomState {
           const Icon(Icons.chevron_right_rounded,color:ivory),
         ])),
       )),
+      if (player!=null && _contacts?.myId != null) ...[
+        const SizedBox(height:10),
+        _FriendsButton(_contacts!),
+      ],
       const SizedBox(height:12),
       Text(player == null ? msgText('online_match_004') :
           msgText('online_match_005', [player.ranked.points, player.ranked.wins, player.ranked.played]),
@@ -279,22 +322,57 @@ extension _OnlineMatch on _OnlineRoomState {
       child:Text(_linkIssued?msgText('online_match_028'):msgText('online_match_029'))),
   ];
 
+  VoidCallback? _playerAction(int seat) {
+    final contacts = _contacts;
+    if (_held || _sending || contacts == null || contacts.myId == null ||
+        seat < 0 || seat == api.seat || seat >= _people.length) {
+      return null;
+    }
+    final profile = _people[seat];
+    if (profile == null || !validPublicId(profile.id)) return null;
+    return () {
+      if (!mounted || _held || !_foreground) return;
+      unawaited(_showFriends(context,contacts,target:profile));
+    };
+  }
+
   Widget _seatLabel(int i, List names, int seats) {
     if (i>=seats-_levels.length) {
-      final level = _levels[i-seats+_levels.length];
-      return Text(msgText('online_match_030', [botLevels[level]]),style:_small);
+      final index = i-seats+_levels.length;
+      final reserved = _lobby?['botNames'] as List?;
+      final raw = i < names.length ? names[i] : reserved?[index];
+      final title = localizedBotName(raw as String? ?? '', index+1);
+      return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(title,style:const TextStyle(color:ivory,fontSize:16,fontWeight:FontWeight.w700)),
+        Text(botLevels[_levels[index]],style:_small),
+      ]);
     }
     if(i>=names.length) return Text(msgText('online_match_031'),style:_small);
     final p = i<_people.length ? _people[i] : null;
     final results = _levels.isNotEmpty ? p?.practice : _rated ? p?.ranked : p?.friendly;
     final category = _levels.isNotEmpty ? msgText('online_match_032') : _rated ? msgText('online_match_033') : msgText('online_match_034');
-    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    final card = Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Text(names[i] as String,style:const TextStyle(color:ivory,fontSize:16,fontWeight:FontWeight.w700)),
       if (p!=null && results!=null) ...[
         Text('ID · ${p.id}',style:_small),
         Text(msgText('online_match_035', [category, results.points, results.wins, results.played]),style:_small),
       ],
     ]);
+    final open = _playerAction(i);
+    if (open == null || p == null) {
+      return card;
+    }
+    return Material(color:Colors.transparent,child:InkWell(
+      key: Key('friend-seat-$i'),
+      borderRadius:BorderRadius.circular(14),
+      onTap:open,
+      child:Row(children:[
+        Expanded(child:card),
+        const SizedBox(width:4),
+        Icon(Icons.person_add_alt_1_rounded,size:20,color:brass,
+            semanticLabel:msgText('friendsActions',[p.nick])),
+      ]),
+    ));
   }
 
   void _showPlayers(Data state) {

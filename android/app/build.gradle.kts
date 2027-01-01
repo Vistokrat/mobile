@@ -112,6 +112,8 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        resValue("string", "vistokrat_build_number", flutter.versionCode.toString())
+        resValue("string", "vistokrat_update_channel", if (localOnline) "lab" else "public")
         val inviteHost = providers.environmentVariable("VISTOKRAT_INVITE_HOST").orNull.orEmpty()
         require(inviteHost.isEmpty() || (inviteHost.length <= 253 &&
             Regex("""(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}""").matches(inviteHost)))

@@ -50,9 +50,27 @@ final class LocalTlsTransport implements OnlineTransport {
     required String? session,
     required bool Function() current,
   }) async {
+    // HttpClient can open a fresh socket after an idle period, even if a
+    // previous response is still available for the room's diagnostics.
+    if (route == 'status') {
+      if (session != null || body.isNotEmpty) throw const OnlineError('invalid_session');
+    } else {
+      await _exchange('status', const {}, session: null, current: current);
+      if (!current()) throw const OnlineError('invalid_session');
+      final verified = compatibility;
+      if (verified == null) throw const OnlineError('connection');
+      verified.requireRoute(route);
+    }
+    return _exchange(route, body, session: session, current: current);
+  }
+
+  Future<_Json> _exchange(String route, _Json body, {
+    required String? session,
+    required bool Function() current,
+  }) async {
     Future<_Json> exchange() async {
       final build = await prepare();
-      final versions = build.headers();
+      final versions = build.headers(route);
       if (!current()) throw const OnlineError('invalid_session');
       final client = _http ??= _client();
       final request = await client.postUrl(Uri.https('127.0.0.1:18655', '/v$onlineProtocol/$route'));
@@ -81,11 +99,21 @@ final class LocalTlsTransport implements OnlineTransport {
       if (data is! _Json) throw const OnlineError('invalid_response');
       if (response.statusCode != 200) {
         final reason = data['error'];
-        if (reason == 'unknown_operation') throw const OnlineError('server_incompatible');
+        if (response.statusCode == 426 || reason == 'unknown_operation') {
+          compatibility = null;
+          if (reason == 'unknown_operation' || reason == 'update_required') {
+            throw const OnlineError('server_incompatible');
+          }
+        }
         throw OnlineError(reason is String ? reason : 'invalid_response');
       }
       // Check every response, including the first lobby read after restoring a seat.
-      compatibility = RoomCompatibility.check(build, (name) => response.headers[name]);
+      if (route == 'status' && (data.length != 1 || data['ok'] != true)) {
+        throw const OnlineError('invalid_response');
+      }
+      final verified = RoomCompatibility.check(build, (name) => response.headers[name]);
+      verified.requireRoute(route);
+      compatibility = verified;
       return data;
     }
     try {
@@ -94,11 +122,20 @@ final class LocalTlsTransport implements OnlineTransport {
       disconnect();
       throw const OnlineError('connection');
     } on TlsException {
+      compatibility = null;
       throw const OnlineError('certificate');
     } on IOException {
+      compatibility = null;
       throw const OnlineError('connection');
     } on FormatException {
+      compatibility = null;
       throw const OnlineError('invalid_response');
+    } on OnlineError catch (error) {
+      if (const {'server_incompatible', 'feature_mismatch', 'protocol_mismatch',
+          'rules_mismatch', 'invalid_response'}.contains(error.code)) {
+        compatibility = null;
+      }
+      rethrow;
     }
   }
 

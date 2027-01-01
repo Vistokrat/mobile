@@ -1,4 +1,6 @@
 import 'l10n/strings.dart';
+import 'app_updates.dart';
+import 'bot_names.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
@@ -64,7 +66,9 @@ class _QuickRoute<T> extends MaterialPageRoute<T>{
 }
 
 class Lobby extends StatefulWidget {
-  const Lobby({super.key,required this.exercise,this.engine,this.onlineStore});
+  const Lobby({super.key,required this.exercise,this.engine,this.onlineStore,this.onlineTransport,this.updates});
+  final AppUpdates? updates;
+  final OnlineTransport Function()? onlineTransport;
   final OnlineStore? onlineStore;
   final Widget exercise;
   final Engine? engine;
@@ -73,6 +77,9 @@ class Lobby extends StatefulWidget {
 }
 
 class _LobbyState extends State<Lobby> with WidgetsBindingObserver {
+  late final _updates = widget.updates ?? AppUpdates();
+  bool get _inMenu => mounted && !opening && !loading && catalog != null &&
+      failure == null && _course == false && _invites?.value == null;
   Engine? engine;
   OnlineApi? _online;
   OnlinePlayer? _player;
@@ -109,7 +116,12 @@ class _LobbyState extends State<Lobby> with WidgetsBindingObserver {
       if (mounted) notice(context,EngineFailure(msgText('application_002')));
     } finally {
       _leavingCourse = false;
-      if (mounted) setState(()=>_course=false);
+      if (mounted) {
+        setState(()=>_course=false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_inMenu) unawaited(_updates.offer(context));
+        });
+      }
     }
   }
 
@@ -120,8 +132,7 @@ class _LobbyState extends State<Lobby> with WidgetsBindingObserver {
       await _writing;
       if (!mounted) return;
       final sochi=(catalog!['profiles'] as List).firstWhere((p)=>p['profile']=='sochi');
-      final names=[players.name,for(final n in [msgText('application_003'),msgText('application_004')])
-        if(players.name==n) msgText('application_005') else n];
+      final names=[players.name,...BotDraw().forTable([players.name], 2)];
       await _open(manual:false,nearby:false,guided:true,template:{
         'rules':sochi,'humans':1,'manual':false,'dealer':2,
         'names':names,'ai_v1':[0,0],'timed':false,
@@ -155,7 +166,7 @@ class _LobbyState extends State<Lobby> with WidgetsBindingObserver {
       await _writing;
       if(!mounted)return;
       preset=await Navigator.push<Data>(context,_QuickRoute(builder:(_)=>
-        PlayerHub(engine:engine!,initial:players,save:(next)=>savePlayers((_)=>next),
+        PlayerHub(engine:engine!,initial:players,updates:_updates,save:(next)=>savePlayers((_)=>next),
           onlineProfile: _player == null ? null : _openOnlineProfile)));
       if(mounted)await load();
     }finally{opening=false;}
@@ -178,6 +189,9 @@ class _LobbyState extends State<Lobby> with WidgetsBindingObserver {
         ..listen();
     }
     load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_updates.start(context, () => _inMenu));
+    });
   }
   // Only bind credentials once the catalog has supplied the actual owner.
   void _bindOnline() {
@@ -190,7 +204,8 @@ class _LobbyState extends State<Lobby> with WidgetsBindingObserver {
         ScopedOnlineStore(store, players.owner, singleOwner: players.items.length == 1);
     _seatStore = scoped(widget.onlineStore ?? defaultOnlineStore);
     _profileStore = scoped(defaultProfileStore);
-    final api = _online = OnlineApi(store: _seatStore, readBuild: defaultBuildReader);
+    final api = _online = OnlineApi(store: _seatStore, readBuild: defaultBuildReader,
+        transport: widget.onlineTransport?.call());
     _player = _profileStore == null ? null : OnlinePlayer(api, _profileStore!);
     _seatReady = _restoreSeat(api);
   }
@@ -205,6 +220,7 @@ class _LobbyState extends State<Lobby> with WidgetsBindingObserver {
   }
 
   Future<bool> _readyOnline() async {
+    if (!await _updates.allowOnline(context) || !mounted) return false;
     final api = _online!;
     await _seatReady;
     if (!mounted || api != _online) return false;
@@ -253,6 +269,11 @@ class _LobbyState extends State<Lobby> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
     engine?.log.write('lifecycle.${state.name}');
+    if (state == AppLifecycleState.resumed && _inMenu) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_inMenu) unawaited(_updates.offer(context));
+      });
+    }
   }
   Future<void> load()async{
     if(loading)return;
@@ -284,6 +305,10 @@ class _LobbyState extends State<Lobby> with WidgetsBindingObserver {
       loading=false;
       if(mounted && _invites?.value != null) {
         WidgetsBinding.instance.addPostFrameCallback((_)=>_receiveInvite());
+      } else if (_inMenu) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_inMenu) unawaited(_updates.offer(context));
+        });
       }
     }
   }

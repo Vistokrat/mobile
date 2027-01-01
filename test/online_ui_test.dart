@@ -13,6 +13,27 @@ import 'package:preferans/online_api.dart';
 
 import 'live_table_test.dart' as fixture;
 
+class _Probe implements OnlineTransport {
+  bool available = true;
+  String? failure;
+  final routes = <String>[];
+  @override
+  Future<Data> post(String route, Data body, {
+    required String? session, required bool Function() current,
+  }) async {
+    routes.add(route);
+    expect(route, 'status');
+    expect(current(), isTrue);
+    expect(session, isNull);
+    expect(body, isEmpty);
+    if (!available) throw const OnlineError('connection');
+    if (failure case final reason?) throw OnlineError(reason);
+    return {'ok':true};
+  }
+  @override
+  void disconnect() {}
+}
+
 class _Catalog implements Engine {
   Data players = {
     'selected': 'main',
@@ -431,8 +452,10 @@ void main() {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(360, 800);
     addTearDown(t.view.reset);
-    await t.pumpWidget(PreferansApp(engine: _Catalog()));
+    final probe = _Probe();
+    await t.pumpWidget(PreferansApp(engine: _Catalog(), onlineTransport: () => probe));
     await t.pumpAndSettle();
+    expect(probe.routes, isEmpty);
     expect(calls, onlineEnabled ? ['restore'] : isEmpty);
     expect(find.text('Продолжить игру').hitTestable(), findsOneWidget);
     expect(find.text('Играть рядом').hitTestable(), findsOneWidget);
@@ -442,11 +465,62 @@ void main() {
       return;
     }
     await _press(t, 'Играть онлайн');
+    expect(probe.routes, ['status']);
     expect(find.text('Создать комнату'), findsOneWidget);
     await t.tap(find.byType(BackButton).hitTestable());
     await t.pumpAndSettle();
     expect(find.text('Продолжить игру').hitTestable(), findsOneWidget);
   });
+
+  testWidgets('Unavailable service is anonymous, retryable and never reserves a seat', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 620);
+    addTearDown(t.view.reset);
+    final messenger = t.binding.defaultBinaryMessenger;
+    final methods = <String>[];
+    for (final name in ['preferans/online-seat', 'preferans/online-profile']) {
+      final channel = MethodChannel(name);
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        methods.add(call.method);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    }
+    final probe = _Probe()..available=false;
+    await t.pumpWidget(PreferansApp(engine:_Catalog(), onlineTransport:()=>probe));
+    await t.pumpAndSettle();
+    expect(probe.routes,isEmpty);
+    for (var i=0; i<2; i++) {
+      await t.ensureVisible(find.text('Играть онлайн'));
+      await _press(t,'Играть онлайн');
+      expect(find.text('Сервер недоступен'), findsOneWidget);
+      expect(find.text('Создать комнату'), findsNothing);
+      expect(find.textContaining('Bluetooth'), findsOneWidget);
+      if (i==0) {
+        await _press(t,'В главное меню');
+        expect(find.text('Продолжить игру'), findsOneWidget);
+        expect(find.text('Вернуться за стол'), findsNothing);
+      }
+    }
+    probe.available = true;
+    probe.failure = 'server_incompatible';
+    await _press(t,'Повторить');
+    expect(find.text('Версии не совпадают'), findsOneWidget);
+    expect(find.text('Сервер недоступен'), findsNothing);
+    probe.failure = 'storage';
+    await _press(t,'Повторить');
+    expect(find.text('Не удалось войти в игру'), findsOneWidget);
+    expect(find.text('Сервер недоступен'), findsNothing);
+    probe.failure = null;
+    await _press(t,'Повторить');
+    expect(find.text('Создать комнату'), findsOneWidget);
+    expect(find.text('Сервер недоступен'), findsNothing);
+    expect(probe.routes,List.filled(5,'status'));
+    expect(methods, everyElement('restore'));
+    await t.tap(find.byType(BackButton).hitTestable());
+    await t.pumpAndSettle();
+    expect(find.text('Играть рядом'), findsOneWidget);
+  },skip:!onlineEnabled);
 
   testWidgets('The real profile switch hides and restores only the selected seat', (t) async {
     t.view.devicePixelRatio = 1;
@@ -470,7 +544,7 @@ void main() {
       messenger.setMockMethodCallHandler(seats, null);
       messenger.setMockMethodCallHandler(profiles, null);
     });
-    await t.pumpWidget(PreferansApp(engine: catalog));
+    await t.pumpWidget(PreferansApp(engine: catalog, onlineTransport: _Probe.new));
     await t.pumpAndSettle();
     Future<void> switchTo(String name) async {
       await t.tap(find.byKey(const Key('player-hub')));

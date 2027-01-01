@@ -2,6 +2,8 @@ import '../l10n/catalog.dart';
 import 'dart:convert';
 import '../engine_types.dart';
 
+const gameConfigVersion = 1;
+
 Map<String,String> get ruleOptions =><String,String>{
   'stalingrad':msgText('game_config_001'),
   'whist_ten':msgText('game_config_002'),
@@ -111,7 +113,7 @@ class GameConfig {
 
   static Data _fields(ConfigMode mode, int humans, int dealer, bool noDummy,
       bool timed, bool peek, List<int> bots, Data rules) => {
-        'format':'vistokrat.setup','version':1,'mode':mode.name,
+        'format':'vistokrat.setup','version':gameConfigVersion,'mode':mode.name,
         'humans':humans,'dealer':dealer + 1,'bots':bots,
         'timer':timed,'peek':peek,'no_dummy':noDummy,
         'profile':rules['profile'],'target':rules['target'],
@@ -138,7 +140,7 @@ class GameConfig {
       'escape','enabled'};
     _require(map.length == fields.length && fields.every(map.containsKey));
     _require(map['format'] == 'vistokrat.setup' && map['version'] is int &&
-      map['version'] == 1 && map['mode'] == mode.name);
+      map['version'] == gameConfigVersion && map['mode'] == mode.name);
     final profile = map['profile'];
     _require(profile is String && profiles.containsKey(profile));
     final defaults = presets.whereType<Data>().where((s)=>s['profile']==profile);

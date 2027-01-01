@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
 import 'online_api.dart';
+import 'social.dart';
 
 export 'online_contract.dart' show PlayerSummary, PlayerResults, validNickname;
 
@@ -88,6 +90,49 @@ class OnlinePlayer {
       final generated = 'Гость ${1000 + Random.secure().nextInt(9000)}';
       return summary = PlayerSummary.parse(await api.profile(_key!, nick:generated));
     }
+  }
+
+  Future<String> _existingProfile() async {
+    await restore();
+    return _key ?? (throw const OnlineError('profile_missing'));
+  }
+
+  Future<FriendBook> friends({String action='list',String? peer}) async {
+    if(const {'list','show','hide'}.contains(action)){
+      if(peer!=null) throw const OnlineError('invalid_peer');
+    }else if(!const {'request','accept','decline','cancel','block','unblock','remove'}.contains(action) ||
+        peer==null || !validPublicId(peer) || peer==summary?.id){
+      throw const OnlineError('invalid_peer');
+    }
+    return FriendBook.parse(await api.contacts(await _existingProfile(),action,peer));
+  }
+
+  Future<void> _pulseQueue = Future<void>.value();
+
+  // Keep the order across navigation and activity transitions. In particular
+  // an older "online" response may never be applied after a completed leave.
+  Future<void> pulse(bool active, {bool Function()? stillActive}) async {
+    final previous = _pulseQueue;
+    final barrier = Completer<void>();
+    _pulseQueue = barrier.future;
+    try {
+      await previous;
+      final key = await _existingProfile();
+      if (active && stillActive?.call() == false) return;
+      await api.presence(key, active);
+    } finally {
+      barrier.complete();
+    }
+  }
+
+  Future<ChatPage> messages(FriendContact person,{ChatDraft? draft,String? seen}) async {
+    final channel=person.channel;
+    if(channel==null||!person.mutual||draft!=null&&seen!=null){
+      throw const OnlineError('chat_unavailable');
+    }
+    final reply=await api.thread(await _existingProfile(),person.id,channel,
+        request:draft?.request,text:draft?.text,seen:seen);
+    return ChatPage.parse(reply,channel,sent:draft?.text);
   }
 
   Future<void> recover() async {
