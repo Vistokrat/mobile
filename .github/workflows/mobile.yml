@@ -30,7 +30,8 @@ jobs:
             exit 1
           fi
           set -o pipefail
-          python3 -B -m unittest -v test/test_build.py test/test_release_status.py 2>&1 | tee "$RUNNER_TEMP/build-tests.log"
+          python3 -B -m unittest discover -s test -p test_build.py -v 2>&1 | tee "$RUNNER_TEMP/build-tests.log"
+          python3 -B -m unittest discover -s test -p test_release_status.py -v 2>&1 | tee -a "$RUNNER_TEMP/build-tests.log"
           grep -F 'test_bad_second_apk_keeps_old_status' "$RUNNER_TEMP/build-tests.log" | grep -F ' ... ok'
           grep -F 'test_incompatible_checkout_refused' "$RUNNER_TEMP/build-tests.log" | grep -F ' ... ok'
           grep -F 'test_badging_requires_one_unambiguous_minimum' "$RUNNER_TEMP/build-tests.log" | grep -F ' ... ok'
@@ -70,7 +71,7 @@ jobs:
         working-directory: mobile
         run: |
           flutter pub get --enforce-lockfile
-          python3 -B -m unittest -v test/test_ui_review.py
+          python3 -B -m unittest discover -s test -p test_ui_review.py -v
           flutter analyze --no-pub lib test
           report="$RUNNER_TEMP/host-tests.json"
           flutter test --no-pub --concurrency=1 --dart-define=VISTOKRAT_TEST_NATIVE=true \
