@@ -55,3 +55,7 @@ Descriptions of screenshots from [SmartPref Pro](https://mwm.ai/apps/smartpref-p
 ## Updating documentation
 
 Update both languages in the same commit. Keep commands identical and link to documents in the reader’s language. CI checks that the required pairs are present.
+
+## License
+
+Source code is licensed under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). Third-party assets retain their own licenses: [Manrope](assets/fonts/Manrope-OFL.txt) and [Lora](assets/fonts/Lora-OFL.txt) fonts under `SIL OFL-1.1`, and Kenney Vleugels’ Casino Audio 1.1 sound effects under `CC0-1.0`.
