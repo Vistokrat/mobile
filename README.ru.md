@@ -55,3 +55,7 @@ flutter test --no-pub test/startup_test.dart test/platform_audio_test.dart test/
 ## Как обновлять документацию
 
 При изменении документации обновляйте обе версии в одном коммите. Сохраняйте одинаковые команды и ссылки на файлы своего языка. CI проверяет наличие обязательных пар.
+
+## Лицензия
+
+Исходный код распространяется по лицензии [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). Сторонние ресурсы сохраняют собственные лицензии: шрифты [Manrope](assets/fonts/Manrope-OFL.txt) и [Lora](assets/fonts/Lora-OFL.txt) — под `SIL OFL-1.1`, звуки Kenney Vleugels Casino Audio 1.1 — под `CC0-1.0`.
